@@ -5,6 +5,52 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', 
 
 const PDFLib = window.PDFLib;
 
+export const MAX_PDF_BYTES = 100 * 1024 * 1024; // 100 MB safety cap
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024; // 25 MB safety cap
+export const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+export function isSafeImageDataUrl(value) {
+  return typeof value === 'string' && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/.test(value);
+}
+
+export function sanitizeExternalUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:') {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function validatePdfBytes(uint8Array) {
+  if (!(uint8Array instanceof Uint8Array) || uint8Array.length < 5) {
+    throw new Error('Invalid or empty PDF file.');
+  }
+  if (uint8Array.length > MAX_PDF_BYTES) {
+    throw new Error('PDF exceeds the 100 MB browser safety limit.');
+  }
+  // Check for %PDF- magic header within the first 1024 bytes (per PDF spec)
+  const head = new TextDecoder('ascii').decode(uint8Array.subarray(0, Math.min(1024, uint8Array.length)));
+  if (!head.includes('%PDF-')) {
+    throw new Error('File is not a valid PDF document (missing %PDF- header).');
+  }
+}
+
+export function validateImageFile(file) {
+  if (!file) throw new Error('No image selected.');
+  if (!ALLOWED_IMAGE_MIMES.has(file.type)) {
+    throw new Error('Only PNG, JPG, and WebP images are allowed (SVG blocked for security).');
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw new Error('Image exceeds the 25 MB safety limit.');
+  }
+}
+
 export function formatBytes(bytes) {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -140,10 +186,13 @@ export async function generateSamplePdfBytes() {
 }
 
 export async function loadPdfJsDocument(uint8Array) {
+  validatePdfBytes(uint8Array);
   // Clone bytes because pdf.js transfers the ArrayBuffer to its worker
   const copy = new Uint8Array(uint8Array);
   const loadingTask = pdfjsLib.getDocument({
     data: copy,
+    isEvalSupported: false,
+    enableScripting: false,
     cMapUrl: new URL('./vendor/cmaps/', import.meta.url).href,
     cMapPacked: true,
     standardFontDataUrl: new URL('./vendor/standard_fonts/', import.meta.url).href
@@ -245,12 +294,22 @@ function getStandardFontKey(fontFamily, bold, italic) {
 }
 
 async function dataUrlToBytes(dataUrl) {
-  const res = await fetch(dataUrl);
-  const ab = await res.arrayBuffer();
-  return new Uint8Array(ab);
+  if (!isSafeImageDataUrl(dataUrl)) {
+    throw new Error('Blocked unsupported or unsafe image data URL.');
+  }
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1).replace(/\s+/g, '');
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
 }
 
 async function normalizeImageToPngBytes(dataUrl) {
+  if (!isSafeImageDataUrl(dataUrl)) {
+    throw new Error('Blocked unsupported or unsafe image data URL.');
+  }
   return await new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {
@@ -285,7 +344,8 @@ function addLinkAnnotation(pdfDoc, outPage, rect, linkObj, outPages) {
       Dest: [targetRef, PDFName.of('Fit')]
     });
   } else {
-    const safeUrl = String(linkObj.url || 'https://example.com').trim();
+    const safeUrl = sanitizeExternalUrl(linkObj.url);
+    if (!safeUrl) return; // Silently skip unsafe/non-http(s)/mailto links
     annotDict = ctx.obj({
       Type: 'Annot',
       Subtype: 'Link',

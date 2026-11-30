@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>PDFBite · Local PDF Editor &amp; Studio</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -494,6 +496,7 @@
       <div class="hero-btn-row">
         <button type="button" class="pop-btn pop-btn-yellow" id="btnVaultRefresh">↻ Refresh</button>
         <button type="button" class="pop-btn pop-btn-black" id="btnVaultSaveCurrent">💾 Save Active PDF</button>
+        <button type="button" class="pop-btn pop-btn-coral" id="btnVaultWipeAll" title="Erase all local Vault PDFs &amp; saved signatures">🧹 Wipe Local Data</button>
       </div>
     </div>
 
