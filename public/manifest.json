@@ -1,0 +1,16 @@
+{
+  "name": "PDFBite · Local PDF Editor",
+  "short_name": "PDFBite",
+  "description": "100% local, privacy-first Sejda-style PDF Editor & Toolkit with RailBite Neo-Pop UI.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFFDF7",
+  "theme_color": "#FFD84D",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

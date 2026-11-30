@@ -1,0 +1,13 @@
+# Free Local DNS + Auto Local HTTPS with Caddy (https://caddyserver.com)
+# Run: caddy run
+http://pdfbite.local {
+  root * ./public
+  file_server
+}
+
+# For local HTTPS (browser-trusted via `caddy trust`):
+# pdfbite.local {
+#   tls internal
+#   root * ./public
+#   file_server
+# }

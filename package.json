@@ -1,0 +1,10 @@
+{
+  "name": "pdfbite-local-pdf-editor",
+  "version": "2.0.0",
+  "description": "100% static, zero-npm Sejda-style PDF Editor & Toolkit with RailBite Neo-Pop UI",
+  "private": true,
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/pdfbite.test.js"
+  }
+}
