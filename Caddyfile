@@ -1,13 +1,22 @@
-# Free Local DNS + Auto Local HTTPS with Caddy (https://caddyserver.com)
+# Free Local DNS + Hardened Security Headers with Caddy (https://caddyserver.com)
 # Run: caddy run
 http://pdfbite.local {
   root * ./public
+  encode gzip zstd
+
+  header {
+    -Server
+    Content-Security-Policy "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "no-referrer"
+    Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    Cross-Origin-Opener-Policy "same-origin"
+    Cross-Origin-Resource-Policy "same-origin"
+  }
+
+  @dotfiles path */.*
+  respond @dotfiles 404
+
   file_server
 }
-
-# For local HTTPS (browser-trusted via `caddy trust`):
-# pdfbite.local {
-#   tls internal
-#   root * ./public
-#   file_server
-# }

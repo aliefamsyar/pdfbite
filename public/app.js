@@ -6,7 +6,11 @@ import {
   compileEditedPdf,
   extractPdfPages,
   triggerBlobDownload,
-  formatBytes
+  formatBytes,
+  isSafeImageDataUrl,
+  sanitizeExternalUrl,
+  validatePdfBytes,
+  validateImageFile
 } from './pdf-engine.js';
 import { initToolkitAndVault } from './toolkit.js';
 
@@ -263,8 +267,13 @@ async function loadPdfIntoEditor(uint8Array, filename = 'document.pdf', initialT
 
 async function openFileObject(file, initialTool = null) {
   if (!file) return;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  await loadPdfIntoEditor(bytes, file.name, initialTool);
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    validatePdfBytes(bytes);
+    await loadPdfIntoEditor(bytes, file.name, initialTool);
+  } catch (err) {
+    showToast(err.message || 'Invalid PDF file.', 'error');
+  }
 }
 
 // =========================================================
@@ -1441,9 +1450,19 @@ $('btnCloseFind').addEventListener('click', () => {
 $('inpInsertImage').addEventListener('change', (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
+  try {
+    validateImageFile(file);
+  } catch (err) {
+    showToast(err.message, 'error');
+    e.target.value = '';
+    return;
+  }
   const reader = new FileReader();
   reader.onload = () => {
     const dataUrl = reader.result;
+    if (!isSafeImageDataUrl(dataUrl)) {
+      return showToast('Blocked unsupported image format.', 'error');
+    }
     const img = new Image();
     img.onload = () => {
       const targetUid = state.activePageUid || state.pages[0]?.uid;
@@ -1478,7 +1497,7 @@ $('inpInsertImage').addEventListener('change', (e) => {
 function loadSavedSignatures() {
   try {
     const parsed = JSON.parse(localStorage.getItem('pdfbite_signatures_v1') || '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.filter(isSafeImageDataUrl).slice(0, 6) : [];
   } catch {
     return [];
   }
@@ -1564,8 +1583,18 @@ $('btnTriggerSignUpload').addEventListener('click', () => $('inpSignUpload').cli
 $('inpSignUpload').addEventListener('change', (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
+  try {
+    validateImageFile(file);
+  } catch (err) {
+    showToast(err.message, 'error');
+    e.target.value = '';
+    return;
+  }
   const reader = new FileReader();
   reader.onload = () => {
+    if (!isSafeImageDataUrl(reader.result)) {
+      return showToast('Blocked unsupported signature image.', 'error');
+    }
     state.signUploadDataUrl = reader.result;
     $('signUploadPreview').src = reader.result;
     $('signUploadPreview').classList.remove('hidden');
@@ -1617,17 +1646,24 @@ function renderTypedSignatureDataUrl(text, fontCss) {
 
 function renderSavedSignatures() {
   const row = $('savedSignaturesRow');
+  row.textContent = '';
   if (!state.savedSignatures.length) {
-    row.innerHTML = '<small style="color:var(--muted);font-weight:700;">No saved signatures yet — draw or type one above.</small>';
+    const msg = document.createElement('small');
+    msg.style.color = 'var(--muted)';
+    msg.style.fontWeight = '700';
+    msg.textContent = 'No saved signatures yet — draw or type one above.';
+    row.appendChild(msg);
     return;
   }
-  row.innerHTML = '';
-  state.savedSignatures.forEach((dataUrl) => {
+  state.savedSignatures.filter(isSafeImageDataUrl).forEach((dataUrl) => {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'saved-sign-chip';
     chip.title = 'Click to place on PDF';
-    chip.innerHTML = `<img src="${dataUrl}" alt="Saved signature" />`;
+    const img = document.createElement('img');
+    img.src = dataUrl;
+    img.alt = 'Saved signature';
+    chip.appendChild(img);
     chip.onclick = () => {
       placeSignatureOnActivePage(dataUrl);
       $('signModal').classList.add('hidden');
@@ -1716,8 +1752,15 @@ $('btnSaveLinkObj').addEventListener('click', () => {
   const { pageUid, objId } = state.editingLinkRef;
   const obj = (state.objectsByPage[pageUid] || []).find((o) => o.id === objId);
   if (obj) {
-    obj.linkType = $('selLinkType').value;
-    obj.url = $('inpLinkUrl').value.trim() || 'https://example.com';
+    const nextType = $('selLinkType').value;
+    if (nextType === 'url') {
+      const safe = sanitizeExternalUrl($('inpLinkUrl').value);
+      if (!safe) {
+        return showToast('Only https://, http://, or mailto: links are allowed.', 'error');
+      }
+      obj.url = safe;
+    }
+    obj.linkType = nextType;
     obj.targetPage = Math.max(1, Math.min(state.pages.length, Number($('inpLinkPage').value) || 1));
     renderPageOverlays(pageUid);
     pushHistory();
@@ -1898,6 +1941,17 @@ async function saveCurrentToVault(useCompiled = false) {
 $('btnSaveFinalToVault').addEventListener('click', () => saveCurrentToVault(true));
 $('btnQuickSaveVault').addEventListener('click', () => saveCurrentToVault(false));
 $('btnVaultSaveCurrent').addEventListener('click', () => saveCurrentToVault(false));
+$('btnVaultWipeAll').addEventListener('click', async () => {
+  if (!window.confirm('Erase all saved Local Vault PDFs and saved signatures from this browser?')) return;
+  try {
+    await toolkitApi.wipeVault();
+    state.savedSignatures = [];
+    localStorage.removeItem('pdfbite_signatures_v1');
+    showToast('All local Vault PDFs & saved signatures wiped.', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+});
 
 // =========================================================
 // LANDING / SAMPLE / UPLOAD / DRAG-AND-DROP / SHORTCUTS

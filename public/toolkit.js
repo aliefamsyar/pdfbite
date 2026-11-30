@@ -6,7 +6,10 @@ import {
   imagesToPdfBytes,
   applyWatermarkAndPageNumbers,
   triggerBlobDownload,
-  formatBytes
+  formatBytes,
+  validatePdfBytes,
+  validateImageFile,
+  isSafeImageDataUrl
 } from './pdf-engine.js';
 
 export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFilename, openPdfInEditor }) {
@@ -38,6 +41,7 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
   });
 
   async function inspectPdfBytes(bytes) {
+    validatePdfBytes(bytes);
     const doc = await window.PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true });
     return doc.getPageCount();
   }
@@ -236,13 +240,30 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
         const dataUrl = canvas.toDataURL(format, 0.92);
         const card = document.createElement('div');
         card.className = 'img-export-card';
-        card.innerHTML = `
-          <img src="${dataUrl}" alt="Page ${p}" />
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong style="font-size:12px;">Page ${p}</strong>
-            <a href="${dataUrl}" download="${base}-p${p}.${ext}" class="pop-btn pop-btn-sm pop-btn-yellow" style="text-decoration:none;">⬇ ${ext.toUpperCase()}</a>
-          </div>
-        `;
+
+        const imgEl = document.createElement('img');
+        imgEl.src = dataUrl;
+        imgEl.alt = `Page ${p}`;
+
+        const foot = document.createElement('div');
+        foot.style.display = 'flex';
+        foot.style.justifyContent = 'space-between';
+        foot.style.alignItems = 'center';
+
+        const label = document.createElement('strong');
+        label.style.fontSize = '12px';
+        label.textContent = `Page ${p}`;
+
+        const safeBase = base.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 64) || 'document';
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = `${safeBase}-p${p}.${ext}`;
+        link.className = 'pop-btn pop-btn-sm pop-btn-yellow';
+        link.style.textDecoration = 'none';
+        link.textContent = `⬇ ${ext.toUpperCase()}`;
+
+        foot.append(label, link);
+        card.append(imgEl, foot);
         results.appendChild(card);
       }
       showToast(`Rendered ${pdfDoc.numPages} page image(s)!`, 'success');
@@ -272,33 +293,59 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
     img2PdfItems.forEach((item, idx) => {
       const row = document.createElement('div');
       row.className = 'kit-item-row';
-      row.innerHTML = `
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img src="${item.dataUrl}" alt="" style="width:36px;height:36px;object-fit:cover;border:1.5px solid var(--ink);border-radius:6px;" />
-          <span>${idx + 1}. ${escapeHtml(item.name)}</span>
-        </div>
-        <div class="hero-btn-row">
-          <button type="button" class="page-mini-btn" data-act="up" ${idx === 0 ? 'disabled' : ''}>↑</button>
-          <button type="button" class="page-mini-btn" data-act="down" ${idx === img2PdfItems.length - 1 ? 'disabled' : ''}>↓</button>
-          <button type="button" class="page-mini-btn danger" data-act="del">✕</button>
-        </div>
-      `;
-      row.querySelector('[data-act="up"]').onclick = () => {
+
+      const left = document.createElement('div');
+      left.style.display = 'flex';
+      left.style.alignItems = 'center';
+      left.style.gap = '10px';
+
+      const thumb = document.createElement('img');
+      thumb.src = item.dataUrl;
+      thumb.alt = '';
+      thumb.style.cssText = 'width:36px;height:36px;object-fit:cover;border:1.5px solid var(--ink);border-radius:6px;';
+
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = `${idx + 1}. ${item.name}`;
+      left.append(thumb, nameSpan);
+
+      const right = document.createElement('div');
+      right.className = 'hero-btn-row';
+
+      const btnUp = document.createElement('button');
+      btnUp.type = 'button';
+      btnUp.className = 'page-mini-btn';
+      btnUp.textContent = '↑';
+      btnUp.disabled = idx === 0;
+      btnUp.onclick = () => {
         if (idx > 0) {
           [img2PdfItems[idx - 1], img2PdfItems[idx]] = [img2PdfItems[idx], img2PdfItems[idx - 1]];
           renderImg2PdfList();
         }
       };
-      row.querySelector('[data-act="down"]').onclick = () => {
+
+      const btnDown = document.createElement('button');
+      btnDown.type = 'button';
+      btnDown.className = 'page-mini-btn';
+      btnDown.textContent = '↓';
+      btnDown.disabled = idx === img2PdfItems.length - 1;
+      btnDown.onclick = () => {
         if (idx < img2PdfItems.length - 1) {
           [img2PdfItems[idx + 1], img2PdfItems[idx]] = [img2PdfItems[idx], img2PdfItems[idx + 1]];
           renderImg2PdfList();
         }
       };
-      row.querySelector('[data-act="del"]').onclick = () => {
+
+      const btnDel = document.createElement('button');
+      btnDel.type = 'button';
+      btnDel.className = 'page-mini-btn danger';
+      btnDel.textContent = '✕';
+      btnDel.onclick = () => {
         img2PdfItems.splice(idx, 1);
         renderImg2PdfList();
       };
+
+      right.append(btnUp, btnDown, btnDel);
+      row.append(left, right);
       container.appendChild(row);
     });
   }
@@ -306,8 +353,14 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
   $('btnAddImg2Pdf').addEventListener('click', () => $('inpImg2PdfFiles').click());
   $('inpImg2PdfFiles').addEventListener('change', async (e) => {
     for (const file of Array.from(e.target.files || [])) {
-      const dataUrl = await readAsDataUrl(file);
-      img2PdfItems.push({ name: file.name, dataUrl, size: file.size });
+      try {
+        validateImageFile(file);
+        const dataUrl = await readAsDataUrl(file);
+        if (!isSafeImageDataUrl(dataUrl)) throw new Error('Unsupported image data.');
+        img2PdfItems.push({ name: file.name, dataUrl, size: file.size });
+      } catch (err) {
+        showToast(`${file.name}: ${err.message}`, 'error');
+      }
     }
     e.target.value = '';
     renderImg2PdfList();
@@ -477,17 +530,17 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
         card.innerHTML = `
           <div class="chit-head">
             <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:205px;" title="${escapeHtml(doc.name)}">📄 ${escapeHtml(doc.name)}</span>
-            <span class="pill-sticker bg-white">${doc.pageCount} pg</span>
+            <span class="pill-sticker bg-white">${Number(doc.pageCount) || 1} pg</span>
           </div>
           <div class="chit-body">
             <div class="chit-meta">
-              <div>Size: <strong>${formatBytes(doc.size)}</strong> · Edits baked: <strong>${doc.editCount}</strong></div>
+              <div>Size: <strong>${escapeHtml(formatBytes(doc.size))}</strong> · Edits baked: <strong>${Number(doc.editCount) || 0}</strong></div>
               <div>Saved: ${escapeHtml(dateStr)}</div>
             </div>
             <div class="chit-actions">
-              <button type="button" class="pop-btn pop-btn-sm pop-btn-mint" data-open="${doc.id}">✏️ Edit</button>
-              <button type="button" class="pop-btn pop-btn-sm pop-btn-yellow" data-dl="${doc.id}">⬇ Download</button>
-              <button type="button" class="pop-btn pop-btn-sm pop-btn-coral" data-del="${doc.id}">🗑</button>
+              <button type="button" class="pop-btn pop-btn-sm pop-btn-mint" data-open>✏️ Edit</button>
+              <button type="button" class="pop-btn pop-btn-sm pop-btn-yellow" data-dl>⬇ Download</button>
+              <button type="button" class="pop-btn pop-btn-sm pop-btn-coral" data-del>🗑</button>
             </div>
           </div>
         `;
@@ -534,9 +587,24 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
     return record;
   }
 
+  async function idbClearAll() {
+    const db = await openVaultDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  async function wipeVault() {
+    await idbClearAll();
+    await refreshVault();
+  }
+
   $('btnVaultRefresh').addEventListener('click', refreshVault);
 
-  return { refreshVault, savePdfToVault };
+  return { refreshVault, savePdfToVault, wipeVault };
 }
 
 function readAsDataUrl(file) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pdfbite-static-v2';
+const CACHE_NAME = 'pdfbite-static-v3';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -29,6 +29,10 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const reqUrl = new URL(event.request.url);
+  // Strictly only intercept/cache same-origin requests
+  if (reqUrl.origin !== self.location.origin) return;
+
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
