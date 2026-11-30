@@ -56,6 +56,15 @@
   <!-- TOAST POPUP -->
   <div id="toastBanner" class="pop-toast hidden" role="status" aria-live="polite"></div>
 
+  <!-- GLOBAL DRAG & DROP OVERLAY -->
+  <div id="globalDropOverlay" class="global-drop-overlay hidden" aria-hidden="true">
+    <div class="global-drop-card">
+      <div class="drop-big-ico">📂</div>
+      <h2>Drop PDF Anywhere to Open</h2>
+      <p>100% Local Browser Engine · Zero Cloud Upload</p>
+    </div>
+  </div>
+
   <!-- HIDDEN FILE INPUTS -->
   <input type="file" id="inpOpenPdf" accept="application/pdf,.pdf" class="hidden" />
   <input type="file" id="inpInsertImage" accept="image/png,image/jpeg,image/webp" class="hidden" />
@@ -197,6 +206,9 @@
             <button type="button" class="tool-btn" data-tool="sign" title="Sign PDF (S)">
               <span class="t-ico">✍️</span><span>Sign</span>
             </button>
+            <button type="button" class="tool-btn" data-tool="stamps" title="Approval &amp; Date Stamps (P)">
+              <span class="t-ico">🏷️</span><span>Stamps</span>
+            </button>
             <button type="button" class="tool-btn" data-tool="whiteout" title="Whiteout / Redact (W)">
               <span class="t-ico">⬜</span><span>Whiteout</span>
             </button>
@@ -218,7 +230,9 @@
               <button type="button" id="btnZoomOut" title="Zoom Out">−</button>
               <span id="lblZoomPct">115%</span>
               <button type="button" id="btnZoomIn" title="Zoom In">+</button>
+              <button type="button" id="btnZoomFit" title="Fit Page Width">⤢</button>
             </div>
+            <button type="button" class="pop-btn pop-btn-sm pop-btn-cyan" id="btnPrintPdf" title="Preview &amp; Print Edited PDF">🖨️</button>
             <button type="button" class="pop-btn pop-btn-sm pop-btn-lilac" id="btnToggleThumbs" title="Toggle Page Thumbnails">📑</button>
           </div>
         </div>
@@ -322,9 +336,11 @@
     <div class="kds-subtabs" id="toolkitTabs">
       <button class="kds-subtab active" data-kit-tab="merge" type="button">📎 Merge PDFs</button>
       <button class="kds-subtab" data-kit-tab="split" type="button">✂️ Split / Extract</button>
+      <button class="kds-subtab" data-kit-tab="compress" type="button">🗜️ Compress PDF</button>
       <button class="kds-subtab" data-kit-tab="pdf2img" type="button">🖼️ PDF → Images</button>
       <button class="kds-subtab" data-kit-tab="img2pdf" type="button">📄 Images → PDF</button>
       <button class="kds-subtab" data-kit-tab="watermark" type="button">💧 Watermark &amp; Page #</button>
+      <button class="kds-subtab" data-kit-tab="meta" type="button">🧼 Metadata &amp; Privacy</button>
     </div>
 
     <!-- MERGE PANE -->
@@ -481,6 +497,71 @@
         <button type="button" class="pop-btn pop-btn-black" id="btnApplyWmDownload">⬇ Apply &amp; Download PDF</button>
       </div>
     </section>
+
+    <!-- COMPRESS PDF PANE -->
+    <section class="kit-pane pop-box bg-white hidden" id="kitPaneCompress">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">SHRINK &amp; FLATTEN PDF LOCALLY</span>
+          <h3>🗜️ Compress PDF File Size</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpCompressFile" accept="application/pdf,.pdf" class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnChooseCompressFile">📂 Choose PDF</button>
+          <button type="button" class="pop-btn pop-btn-lilac" id="btnCompressUseActive">Use Open Editor PDF</button>
+        </div>
+      </div>
+      <div id="compressSourceInfo" class="kit-info-strip">Select a PDF or use the currently open Editor PDF.</div>
+      <div class="kit-form-row">
+        <label class="kit-field">
+          <span>Compression Preset</span>
+          <select id="selCompressPreset" class="pop-select">
+            <option value="small">Smallest Size (1.0× · 60% JPEG — Best for Email)</option>
+            <option value="balanced" selected>Balanced (1.4× · 74% JPEG — Crisp &amp; Compact)</option>
+            <option value="high">High Clarity (1.9× · 85% JPEG — Print Friendly)</option>
+          </select>
+        </label>
+        <div class="hero-btn-row" style="align-self:flex-end;">
+          <button type="button" class="pop-btn pop-btn-mint" id="btnRunCompressEditor">✏️ Compress &amp; Edit</button>
+          <button type="button" class="pop-btn pop-btn-black" id="btnRunCompressDownload">🗜️ Compress &amp; Download</button>
+        </div>
+      </div>
+      <div id="compressResultBanner" class="kit-info-strip bg-mint-soft hidden" style="margin-top:14px;"></div>
+    </section>
+
+    <!-- METADATA & PRIVACY SCRUBBER PANE -->
+    <section class="kit-pane pop-box bg-white hidden" id="kitPaneMeta">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">INSPECT OR SCRUB HIDDEN PROPERTIES</span>
+          <h3>🧼 PDF Metadata &amp; Privacy Scrubber</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpMetaFile" accept="application/pdf,.pdf" class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnChooseMetaFile">📂 Choose PDF</button>
+          <button type="button" class="pop-btn pop-btn-lilac" id="btnMetaUseActive">Use Open Editor PDF</button>
+        </div>
+      </div>
+      <div id="metaSourceInfo" class="kit-info-strip">Load a PDF to inspect hidden Author, Title, Subject, Creator &amp; Producer metadata.</div>
+      <div class="kit-form-grid">
+        <label class="kit-field">
+          <span>Document Title</span>
+          <input type="text" id="inpMetaTitle" placeholder="Title" />
+        </label>
+        <label class="kit-field">
+          <span>Author</span>
+          <input type="text" id="inpMetaAuthor" placeholder="Author name" />
+        </label>
+        <label class="kit-field">
+          <span>Subject</span>
+          <input type="text" id="inpMetaSubject" placeholder="Subject / Summary" />
+        </label>
+      </div>
+      <div class="hero-btn-row" style="margin-top:16px;">
+        <button type="button" class="pop-btn pop-btn-coral" id="btnScrubMetaDownload">🧼 Strip All Metadata &amp; Download</button>
+        <button type="button" class="pop-btn pop-btn-black" id="btnSaveMetaDownload">💾 Save Metadata &amp; Download</button>
+      </div>
+    </section>
   </main>
 
   <!-- =========================================================
@@ -634,10 +715,21 @@
         </div>
       </div>
 
-      <label class="kit-field" style="margin-bottom:16px;">
+      <label class="kit-field" style="margin-bottom:12px;">
         <span>Download Filename</span>
         <input type="text" id="inpExportFilename" value="edited-document.pdf" />
       </label>
+
+      <div class="export-options-row">
+        <label class="fr-check">
+          <input type="checkbox" id="chkExportFlatten" />
+          <span>Flatten form fields (lock read-only)</span>
+        </label>
+        <label class="fr-check">
+          <input type="checkbox" id="chkExportStripMeta" />
+          <span>Strip hidden metadata (privacy clean)</span>
+        </label>
+      </div>
 
       <div class="export-actions-stack">
         <button type="button" class="pop-btn pop-btn-coral full-w btn-lg" id="btnDownloadFinalPdf">⬇ Download Edited PDF</button>
@@ -677,8 +769,8 @@
           <div class="w-mini-step bg-cyan-soft">
             <span>⌨️</span>
             <div>
-              <strong>Keyboard Shortcuts</strong>
-              <small><b>Ctrl+Z</b> Undo · <b>Ctrl+Y</b> Redo · <b>Ctrl+F</b> Find &amp; Replace · <b>Del</b> Delete selected · <b>Esc</b> Select tool.</small>
+              <strong>Pro Keyboard Shortcuts</strong>
+              <small><b>V</b> Select · <b>T</b> Text · <b>P</b> Stamps · <b>W</b> Whiteout · <b>S</b> Sign · <b>↑↓←→</b> Nudge (Shift=10pt) · <b>Ctrl+S</b> Apply · <b>Ctrl+F</b> Find · <b>Ctrl+Z</b> Undo · <b>Del</b> Delete.</small>
             </div>
           </div>
         </div>

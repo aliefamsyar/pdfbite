@@ -60,7 +60,10 @@ const state = {
     shapeWidth: 2.5,
 
     whiteoutFill: '#FFFFFF',
-    whiteoutBorder: false
+    whiteoutBorder: false,
+
+    stampPreset: 'APPROVED', // APPROVED | CONFIDENTIAL | DRAFT | PAID | DATE | CUSTOM
+    stampCustomText: 'VERIFIED'
   },
 
   // Find & Replace state
@@ -349,6 +352,7 @@ async function renderAllPages() {
 
   updateStageCursors();
   await renderThumbRail();
+  attachPageScrollObserver();
   if (!$('findReplaceBar').classList.contains('hidden')) {
     runFindSearch();
   }
@@ -522,6 +526,36 @@ function bindStagePointerEvents(stage, pageModel, drawSvg) {
         bgFill: state.toolOpts.textBg
       };
       addObject(pageModel.uid, obj, true);
+      return;
+    }
+
+    // APPROVAL & DATE STAMPS
+    if (tool === 'stamps') {
+      const preset = state.toolOpts.stampPreset;
+      const today = new Date().toISOString().slice(0, 10);
+      const presets = {
+        APPROVED: { label: 'APPROVED', color: '#15803D', bgFill: '#E8FCEF' },
+        CONFIDENTIAL: { label: 'CONFIDENTIAL', color: '#DC2626', bgFill: '#FFE8E4' },
+        DRAFT: { label: 'DRAFT', color: '#B45309', bgFill: '#FFF7D6' },
+        PAID: { label: 'PAID', color: '#0369A1', bgFill: '#E6FAFD' },
+        DATE: { label: today, color: '#141414', bgFill: '#FFFDF7' },
+        CUSTOM: { label: (state.toolOpts.stampCustomText || 'VERIFIED').trim().slice(0, 24) || 'VERIFIED', color: '#6D28D9', bgFill: '#F3EEFF' }
+      };
+      const cfg = presets[preset] || presets.APPROVED;
+      const w = Math.max(115, Math.min(220, cfg.label.length * 13 + 30));
+      const h = 42;
+      addObject(pageModel.uid, {
+        id: nextUid('obj'),
+        type: 'badge_stamp',
+        label: cfg.label,
+        color: cfg.color,
+        bgFill: cfg.bgFill,
+        x: Math.max(0, start.x - w / 2),
+        y: Math.max(0, start.y - h / 2),
+        w,
+        h,
+        opacity: 0.92
+      });
       return;
     }
 
@@ -958,6 +992,19 @@ function renderPageOverlays(pageUid) {
       st.style.fontSize = `${Math.max(12, Math.min(obj.w, obj.h) * z * 0.85)}px`;
       st.textContent = obj.stampKind === 'check' ? '✓' : obj.stampKind === 'cross' ? '✕' : '●';
       wrap.appendChild(st);
+    } else if (obj.type === 'badge_stamp') {
+      const outer = document.createElement('div');
+      outer.className = 'obj-badge-stamp';
+      outer.style.color = obj.color || '#15803D';
+      outer.style.borderColor = obj.color || '#15803D';
+      outer.style.background = obj.bgFill && obj.bgFill !== 'transparent' ? obj.bgFill : 'transparent';
+      outer.style.opacity = String(obj.opacity ?? 0.92);
+      const inner = document.createElement('div');
+      inner.className = 'obj-badge-stamp-inner';
+      inner.style.fontSize = `${Math.max(9, Math.min(obj.h * z * 0.44, (obj.w * z * 1.15) / Math.max(4, (obj.label || 'STAMP').length)))}px`;
+      inner.textContent = obj.label || 'APPROVED';
+      outer.appendChild(inner);
+      wrap.appendChild(outer);
     } else if (obj.type === 'form_text') {
       const inp = document.createElement(obj.multiline ? 'textarea' : 'input');
       inp.className = 'obj-form-field';
@@ -1119,7 +1166,7 @@ function updateStageCursors() {
   document.querySelectorAll('.pdf-page-stage').forEach((st) => {
     st.className = `pdf-page-stage tool-${t}`;
     if (t === 'text') st.classList.add('cursor-text');
-    else if (['whiteout', 'links', 'forms', 'annotate', 'shapes'].includes(t)) st.classList.add('cursor-crosshair');
+    else if (['whiteout', 'links', 'forms', 'annotate', 'shapes', 'stamps'].includes(t)) st.classList.add('cursor-crosshair');
   });
 }
 
@@ -1306,6 +1353,30 @@ function renderSubbar() {
     return;
   }
 
+  if (tool === 'stamps') {
+    const sp = state.toolOpts.stampPreset;
+    const today = new Date().toISOString().slice(0, 10);
+    bar.innerHTML = `
+      <span class="subbar-label">Stamps · Click anywhere on page to place</span>
+      <button type="button" class="sub-pill${sp === 'APPROVED' ? ' active' : ''}" data-sp="APPROVED">✅ APPROVED</button>
+      <button type="button" class="sub-pill${sp === 'CONFIDENTIAL' ? ' active' : ''}" data-sp="CONFIDENTIAL">🔴 CONFIDENTIAL</button>
+      <button type="button" class="sub-pill${sp === 'DRAFT' ? ' active' : ''}" data-sp="DRAFT">🟡 DRAFT</button>
+      <button type="button" class="sub-pill${sp === 'PAID' ? ' active' : ''}" data-sp="PAID">💳 PAID</button>
+      <button type="button" class="sub-pill${sp === 'DATE' ? ' active' : ''}" data-sp="DATE">📅 ${today}</button>
+      <button type="button" class="sub-pill${sp === 'CUSTOM' ? ' active' : ''}" data-sp="CUSTOM">🏷️ Custom</button>
+      <input type="text" id="subStampCustom" maxlength="24" style="width:130px;padding:4px 8px;" placeholder="Custom stamp" />
+    `;
+    $('subStampCustom').value = state.toolOpts.stampCustomText || 'VERIFIED';
+    bar.querySelectorAll('[data-sp]').forEach((b) => {
+      b.onclick = () => { state.toolOpts.stampPreset = b.dataset.sp; renderSubbar(); };
+    });
+    $('subStampCustom').oninput = (e) => {
+      state.toolOpts.stampCustomText = e.target.value;
+      state.toolOpts.stampPreset = 'CUSTOM';
+    };
+    return;
+  }
+
   if (tool === 'links') {
     bar.innerHTML = `
       <span class="subbar-label">Links Tool · Drag a box over any text or area to attach an external URL or Page Jump (double-click any link to edit)</span>
@@ -1315,13 +1386,46 @@ function renderSubbar() {
 
   // Default Select tool subbar
   if (selObj) {
+    const curOpacityPct = Math.round((selObj.opacity ?? 1) * 100);
     bar.innerHTML = `
-      <span class="subbar-label">Selected: <strong>${selObj.type.toUpperCase()}</strong></span>
+      <span class="subbar-label">Selected: <strong id="subSelType"></strong></span>
       ${selObj.type === 'link' ? '<button type="button" id="subEditLink" class="pop-btn pop-btn-sm pop-btn-yellow">🔗 Edit Target</button>' : ''}
+      <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;">Opacity
+        <input type="range" id="subOpacity" min="20" max="100" value="${curOpacityPct}" style="width:76px;accent-color:var(--ink);" />
+        <span id="subOpacityVal">${curOpacityPct}%</span>
+      </label>
+      <button type="button" id="subLayerFront" class="pop-btn pop-btn-sm" title="Bring to Front">⤒ Front</button>
+      <button type="button" id="subLayerBack" class="pop-btn pop-btn-sm" title="Send to Back">⤓ Back</button>
       <button type="button" id="subDupSel" class="pop-btn pop-btn-sm">⧉ Duplicate</button>
-      <button type="button" id="subDeleteSel" class="pop-btn pop-btn-sm pop-btn-coral">🗑 Delete (Del)</button>
+      <button type="button" id="subDeleteSel" class="pop-btn pop-btn-sm pop-btn-coral">🗑 Delete</button>
     `;
+    $('subSelType').textContent = selObj.type.replace('_', ' ').toUpperCase();
     if ($('subEditLink')) $('subEditLink').onclick = () => openLinkModal(state.selected.pageUid, selObj.id);
+    $('subOpacity').oninput = (e) => {
+      const pct = Number(e.target.value);
+      selObj.opacity = pct / 100;
+      $('subOpacityVal').textContent = `${pct}%`;
+      renderPageOverlays(state.selected.pageUid);
+    };
+    $('subOpacity').onchange = () => pushHistory();
+    $('subLayerFront').onclick = () => {
+      const arr = state.objectsByPage[state.selected.pageUid] || [];
+      const i = arr.findIndex((o) => o.id === selObj.id);
+      if (i > -1 && i < arr.length - 1) {
+        arr.push(arr.splice(i, 1)[0]);
+        renderPageOverlays(state.selected.pageUid);
+        pushHistory();
+      }
+    };
+    $('subLayerBack').onclick = () => {
+      const arr = state.objectsByPage[state.selected.pageUid] || [];
+      const i = arr.findIndex((o) => o.id === selObj.id);
+      if (i > 0) {
+        arr.unshift(arr.splice(i, 1)[0]);
+        renderPageOverlays(state.selected.pageUid);
+        pushHistory();
+      }
+    };
     $('subDupSel').onclick = () => {
       const copy = JSON.parse(JSON.stringify(selObj));
       copy.id = nextUid('obj');
@@ -1333,7 +1437,7 @@ function renderSubbar() {
     $('subDeleteSel').onclick = () => deleteObject(state.selected.pageUid, selObj.id);
   } else {
     bar.innerHTML = `
-      <span class="subbar-label">💡 Tip: Pick <strong>Text (T)</strong> to click &amp; rewrite existing PDF text, or drag with <strong>Whiteout / Annotate / Shapes / Links</strong>.</span>
+      <span class="subbar-label">💡 Tip: Pick <strong>Text (T)</strong> to rewrite PDF text, <strong>Stamps (P)</strong> for APPROVED / Date stamps, or press <strong>↑↓←→</strong> to nudge selected items.</span>
     `;
   }
 }
@@ -1892,18 +1996,25 @@ $('btnOrgBackToEditor').addEventListener('click', () => switchView('editor'));
 // =========================================================
 // APPLY CHANGES & EXPORT / VAULT SAVE
 // =========================================================
+async function recompileForExportModal() {
+  const bytes = await compileEditedPdf(state.sourceBytes, state.pages, state.objectsByPage, {
+    flattenForms: $('chkExportFlatten')?.checked,
+    stripMetadata: $('chkExportStripMeta')?.checked
+  });
+  state.compiledBytes = bytes;
+  $('expPages').textContent = String(state.pages.length);
+  $('expEdits').textContent = String(getTotalEditCount());
+  $('expSize').textContent = formatBytes(bytes.length);
+}
+
 async function compileAndOpenExportModal() {
   if (!state.pages.length) return showToast('Open a PDF first.', 'error');
   try {
     $('btnApplyChanges').disabled = true;
     $('btnApplyChanges').textContent = 'Compiling...';
-    const bytes = await compileEditedPdf(state.sourceBytes, state.pages, state.objectsByPage);
-    state.compiledBytes = bytes;
     const base = (state.filename || 'document.pdf').replace(/\.pdf$/i, '');
     $('inpExportFilename').value = `${base}-edited.pdf`;
-    $('expPages').textContent = String(state.pages.length);
-    $('expEdits').textContent = String(getTotalEditCount());
-    $('expSize').textContent = formatBytes(bytes.length);
+    await recompileForExportModal();
     $('exportModal').classList.remove('hidden');
   } catch (err) {
     showToast(`Export error: ${err.message}`, 'error');
@@ -1912,6 +2023,13 @@ async function compileAndOpenExportModal() {
     $('btnApplyChanges').textContent = 'Apply Changes →';
   }
 }
+
+$('chkExportFlatten').addEventListener('change', () => {
+  if (!$('exportModal').classList.contains('hidden')) recompileForExportModal();
+});
+$('chkExportStripMeta').addEventListener('change', () => {
+  if (!$('exportModal').classList.contains('hidden')) recompileForExportModal();
+});
 
 $('btnApplyChanges').addEventListener('click', compileAndOpenExportModal);
 $('btnCloseExportModal').addEventListener('click', () => $('exportModal').classList.add('hidden'));
@@ -2005,32 +2123,98 @@ document.querySelectorAll('.tool-card-btn').forEach((card) => {
   });
 });
 
-// Global Drag & Drop PDF anywhere on the hero or window
+// Global Drag & Drop PDF anywhere on the window or hero
 const heroDrop = $('heroDropzone');
-['dragenter', 'dragover'].forEach((evt) => {
-  heroDrop.addEventListener(evt, (e) => { e.preventDefault(); heroDrop.classList.add('drag-over'); });
+const globalOverlay = $('globalDropOverlay');
+let globalDragDepth = 0;
+
+window.addEventListener('dragenter', (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  e.preventDefault();
+  globalDragDepth++;
+  globalOverlay.classList.remove('hidden');
 });
-['dragleave', 'drop'].forEach((evt) => {
-  heroDrop.addEventListener(evt, (e) => { e.preventDefault(); heroDrop.classList.remove('drag-over'); });
+window.addEventListener('dragover', (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  e.preventDefault();
 });
-heroDrop.addEventListener('drop', async (e) => {
-  const file = Array.from(e.dataTransfer?.files || []).find((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
-  if (file) await openFileObject(file);
-  else showToast('Please drop a valid .pdf file.', 'error');
+window.addEventListener('dragleave', (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  globalDragDepth = Math.max(0, globalDragDepth - 1);
+  if (globalDragDepth === 0) globalOverlay.classList.add('hidden');
+});
+window.addEventListener('drop', async (e) => {
+  if (!e.dataTransfer?.files?.length) return;
+  e.preventDefault();
+  globalDragDepth = 0;
+  globalOverlay.classList.add('hidden');
+  heroDrop.classList.remove('drag-over');
+  const file = Array.from(e.dataTransfer.files).find((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+  if (file) {
+    await openFileObject(file);
+    switchView('editor');
+  } else {
+    showToast('Please drop a valid .pdf file.', 'error');
+  }
 });
 
-// Zoom, Undo/Redo, Thumbnail Toggle, Rail Add Blank
+// Active Page Scroll Tracking for Thumbnail Rail
+let pageScrollObserver = null;
+function attachPageScrollObserver() {
+  if (pageScrollObserver) pageScrollObserver.disconnect();
+  if (!('IntersectionObserver' in window)) return;
+  pageScrollObserver = new IntersectionObserver((entries) => {
+    const visible = entries.filter((en) => en.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+    if (!visible.length) return;
+    const uid = visible[0].target.dataset.pageUid;
+    if (uid && uid !== state.activePageUid) {
+      state.activePageUid = uid;
+      const idx = state.pages.findIndex((p) => p.uid === uid);
+      document.querySelectorAll('#thumbList .thumb-item').forEach((el, i) => {
+        el.classList.toggle('active', i === idx);
+      });
+    }
+  }, { threshold: [0.35, 0.6] });
+
+  document.querySelectorAll('.pdf-page-shell').forEach((el) => pageScrollObserver.observe(el));
+}
+
+// Zoom, Fit Width, Print, Undo/Redo, Thumbnail Toggle, Rail Add Blank
 $('btnUndo').addEventListener('click', () => restoreHistory(state.historyIndex - 1));
 $('btnRedo').addEventListener('click', () => restoreHistory(state.historyIndex + 1));
 $('btnZoomIn').addEventListener('click', async () => {
   state.zoom = Math.min(2.2, Math.round((state.zoom + 0.15) * 100) / 100);
   $('lblZoomPct').textContent = `${Math.round(state.zoom * 100)}%`;
   await renderAllPages();
+  attachPageScrollObserver();
 });
 $('btnZoomOut').addEventListener('click', async () => {
   state.zoom = Math.max(0.55, Math.round((state.zoom - 0.15) * 100) / 100);
   $('lblZoomPct').textContent = `${Math.round(state.zoom * 100)}%`;
   await renderAllPages();
+  attachPageScrollObserver();
+});
+$('btnZoomFit').addEventListener('click', async () => {
+  if (!state.pages.length) return;
+  const vpW = Math.max(320, $('pagesViewport').clientWidth - 48);
+  const pagePtW = state.pages[0].ptW || 595.28;
+  state.zoom = Math.max(0.55, Math.min(2.0, Math.round((vpW / pagePtW) * 100) / 100));
+  $('lblZoomPct').textContent = `${Math.round(state.zoom * 100)}%`;
+  await renderAllPages();
+  attachPageScrollObserver();
+});
+$('btnPrintPdf').addEventListener('click', async () => {
+  if (!state.pages.length) return showToast('Open a PDF first.', 'error');
+  try {
+    showToast('Preparing print-ready PDF locally...');
+    const bytes = await compileEditedPdf(state.sourceBytes, state.pages, state.objectsByPage);
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) {
+    showToast(`Print preview error: ${err.message}`, 'error');
+  }
 });
 $('btnToggleThumbs').addEventListener('click', () => {
   state.showThumbs = !state.showThumbs;
@@ -2069,6 +2253,11 @@ window.addEventListener('keydown', (e) => {
     restoreHistory(state.historyIndex + 1);
     return;
   }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && state.pages.length && state.view === 'editor') {
+    e.preventDefault();
+    compileAndOpenExportModal();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && state.pages.length && state.view === 'editor') {
     e.preventDefault();
     $('findReplaceBar').classList.remove('hidden');
@@ -2086,6 +2275,39 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && !inInput && state.selected) {
     e.preventDefault();
     deleteObject(state.selected.pageUid, state.selected.objId);
+    return;
+  }
+
+  // Fine arrow-key nudging for selected object (1pt, or 10pt with Shift)
+  if (!inInput && state.selected && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+    const obj = getSelectedObject();
+    if (obj) {
+      e.preventDefault();
+      const step = e.shiftKey ? 10 : 1;
+      const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+      const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+      if (obj.type === 'draw') {
+        obj.points = obj.points.map((pt) => ({ x: pt.x + dx, y: pt.y + dy }));
+      } else if (obj.type === 'line' || obj.type === 'arrow') {
+        obj.x1 += dx; obj.y1 += dy; obj.x2 += dx; obj.y2 += dy;
+      } else {
+        obj.x = Math.max(0, obj.x + dx);
+        obj.y = Math.max(0, obj.y + dy);
+      }
+      renderPageOverlays(state.selected.pageUid);
+      pushHistory();
+      return;
+    }
+  }
+
+  // Single-key tool switching when not typing in an input
+  if (!inInput && !e.ctrlKey && !e.metaKey && !e.altKey && state.pages.length && state.view === 'editor') {
+    const keyMap = { v: 'select', t: 'text', l: 'links', f: 'forms', w: 'whiteout', a: 'annotate', h: 'shapes', p: 'stamps', s: 'sign' };
+    const nextTool = keyMap[e.key.toLowerCase()];
+    if (nextTool) {
+      e.preventDefault();
+      setActiveTool(nextTool);
+    }
   }
 });
 

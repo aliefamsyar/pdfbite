@@ -373,7 +373,7 @@ function addLinkAnnotation(pdfDoc, outPage, rect, linkObj, outPages) {
  * + all editor objects (text, whiteout, shapes, drawings, highlights, images, signatures,
  * clickable links, AcroForm inputs & checkboxes) into a real standards-compliant PDF Uint8Array.
  */
-export async function compileEditedPdf(sourceBytes, pages, objectsByPage) {
+export async function compileEditedPdf(sourceBytes, pages, objectsByPage, options = {}) {
   const srcDoc = sourceBytes ? await PDFLib.PDFDocument.load(sourceBytes, { ignoreEncryption: true }) : null;
   const outDoc = await PDFLib.PDFDocument.create();
   const fontCache = new Map();
@@ -632,6 +632,44 @@ export async function compileEditedPdf(sourceBytes, pages, objectsByPage) {
         } else {
           outPage.drawCircle({ x: cx, y: cy, size: s * 0.75, color });
         }
+      } else if (obj.type === 'badge_stamp') {
+        const pdfY = pageH - obj.y - obj.h;
+        const borderCol = hexToPdfRgb(obj.color || '#16A34A');
+        const bgCol = obj.bgFill && obj.bgFill !== 'transparent' ? hexToPdfRgb(obj.bgFill) : undefined;
+        outPage.drawRectangle({
+          x: obj.x,
+          y: pdfY,
+          width: obj.w,
+          height: obj.h,
+          color: bgCol,
+          borderColor: borderCol,
+          borderWidth: 2.2,
+          opacity
+        });
+        outPage.drawRectangle({
+          x: obj.x + 3,
+          y: pdfY + 3,
+          width: Math.max(4, obj.w - 6),
+          height: Math.max(4, obj.h - 6),
+          borderColor: borderCol,
+          borderWidth: 0.9,
+          opacity
+        });
+        const label = toWinAnsiSafe(obj.label || 'APPROVED').toUpperCase();
+        const font = await getFont('Helvetica', true, false);
+        const maxFont = Math.min(24, Math.max(9, obj.h * 0.44));
+        const textWAtMax = font.widthOfTextAtSize(label, maxFont) || 1;
+        const fitSize = Math.min(maxFont, ((obj.w - 16) / textWAtMax) * maxFont);
+        const finalSize = Math.max(8, fitSize);
+        const finalW = font.widthOfTextAtSize(label, finalSize);
+        outPage.drawText(label, {
+          x: obj.x + (obj.w - finalW) / 2,
+          y: pdfY + (obj.h - finalSize * 0.72) / 2,
+          size: finalSize,
+          font,
+          color: borderCol,
+          opacity
+        });
       } else if (obj.type === 'form_text') {
         const fieldName = `${(obj.fieldName || 'field').replace(/[^a-zA-Z0-9_]/g, '_')}_${formFieldCounter++}`;
         const tf = form.createTextField(fieldName);
@@ -664,6 +702,21 @@ export async function compileEditedPdf(sourceBytes, pages, objectsByPage) {
         addLinkAnnotation(outDoc, outPage, rect, obj, outPages);
       }
     }
+  }
+
+  if (options.flattenForms) {
+    try {
+      form.flatten();
+    } catch { /* ignore if no form fields */ }
+  }
+
+  if (options.stripMetadata) {
+    outDoc.setTitle('');
+    outDoc.setAuthor('');
+    outDoc.setSubject('');
+    outDoc.setKeywords([]);
+    outDoc.setProducer('');
+    outDoc.setCreator('');
   }
 
   return await outDoc.save();
@@ -803,6 +856,67 @@ export async function applyWatermarkAndPageNumbers(sourceBytes, {
   });
 
   return await doc.save();
+}
+
+export async function readPdfMetadata(sourceBytes) {
+  validatePdfBytes(sourceBytes);
+  const doc = await PDFLib.PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+  return {
+    title: doc.getTitle() || '',
+    author: doc.getAuthor() || '',
+    subject: doc.getSubject() || '',
+    creator: doc.getCreator() || '',
+    producer: doc.getProducer() || '',
+    pageCount: doc.getPageCount()
+  };
+}
+
+export async function updatePdfMetadata(sourceBytes, { title = '', author = '', subject = '', stripAll = false } = {}) {
+  validatePdfBytes(sourceBytes);
+  const doc = await PDFLib.PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+  if (stripAll) {
+    doc.setTitle('');
+    doc.setAuthor('');
+    doc.setSubject('');
+    doc.setKeywords([]);
+    doc.setCreator('');
+    doc.setProducer('');
+  } else {
+    doc.setTitle(toWinAnsiSafe(title));
+    doc.setAuthor(toWinAnsiSafe(author));
+    doc.setSubject(toWinAnsiSafe(subject));
+  }
+  return await doc.save();
+}
+
+export async function compressPdfBytes(sourceBytes, { scale = 1.4, quality = 0.72, onProgress } = {}) {
+  validatePdfBytes(sourceBytes);
+  const pdfJsDoc = await loadPdfJsDocument(sourceBytes);
+  const outDoc = await PDFLib.PDFDocument.create();
+  const q = Math.max(0.35, Math.min(0.95, Number(quality) || 0.72));
+  const s = Math.max(0.8, Math.min(2.5, Number(scale) || 1.4));
+
+  for (let p = 1; p <= pdfJsDoc.numPages; p++) {
+    if (onProgress) onProgress(p, pdfJsDoc.numPages);
+    const page = await pdfJsDoc.getPage(p);
+    const vp1 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: s });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+    const jpgDataUrl = canvas.toDataURL('image/jpeg', q);
+    const jpgBytes = await dataUrlToBytes(jpgDataUrl);
+    const embedded = await outDoc.embedJpg(jpgBytes);
+    const outPage = outDoc.addPage([vp1.width, vp1.height]);
+    outPage.drawImage(embedded, { x: 0, y: 0, width: vp1.width, height: vp1.height });
+  }
+
+  return await outDoc.save({ useObjectStreams: true });
 }
 
 export function triggerBlobDownload(bytes, filename, mime = 'application/pdf') {
