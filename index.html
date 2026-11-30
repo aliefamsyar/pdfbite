@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDFBite · Local PDF Editor &amp; Studio</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Dancing+Script:wght@700&family=Pacifico&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- TOP NAVIGATION BAR (RAILBITE NEO-POP) -->
+  <header class="navbar">
+    <div class="nav-brand">
+      <span class="brand-mark" aria-hidden="true">📄</span>
+      <span class="brand-name">PDFBITE</span>
+      <span class="train-tag">LOCAL STUDIO</span>
+    </div>
+
+    <!-- FLOATING APP SWITCHER -->
+    <nav class="role-switcher" aria-label="Switch Workspace">
+      <button class="role-tab active" data-view="editor" type="button">
+        <span>✏️ PDF Editor</span>
+        <span class="nav-badge hidden" id="navEditBadge">0</span>
+      </button>
+      <button class="role-tab" data-view="organize" type="button">
+        <span>📑 Organize</span>
+        <span class="nav-badge badge-yellow hidden" id="navPageBadge">0</span>
+      </button>
+      <button class="role-tab" data-view="toolkit" type="button">
+        <span>🧰 Toolkit</span>
+      </button>
+      <button class="role-tab" data-view="vault" type="button">
+        <span>🗂️ Local Vault</span>
+        <span class="nav-badge badge-mint" id="navVaultBadge">0</span>
+      </button>
+    </nav>
+
+    <!-- STATUS PILL + GUIDE -->
+    <div class="signal-quick">
+      <button class="signal-pill" id="btnPrivacyPill" type="button" title="100% Local Processing — Files never leave your computer">
+        <span class="sig-dot online"></span>
+        <span>🔒 100% Local · Offline</span>
+      </button>
+      <button class="guide-pill-btn" id="btnOpenGuide" type="button" title="Quick Guide &amp; Keyboard Shortcuts">
+        ❓ Guide
+      </button>
+    </div>
+  </header>
+
+  <!-- TOAST POPUP -->
+  <div id="toastBanner" class="pop-toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- HIDDEN FILE INPUTS -->
+  <input type="file" id="inpOpenPdf" accept="application/pdf,.pdf" class="hidden" />
+  <input type="file" id="inpInsertImage" accept="image/png,image/jpeg,image/webp" class="hidden" />
+  <input type="file" id="inpSignUpload" accept="image/png,image/jpeg,image/webp" class="hidden" />
+
+  <!-- =========================================================
+       SCREEN 1: SEJDA-STYLE PDF EDITOR
+       ========================================================= -->
+  <main class="screen" id="screenEditor">
+    <!-- STATE A: LANDING / UPLOAD HERO (Shown when no PDF is open) -->
+    <section id="editorLanding">
+      <section class="ticket-banner" id="heroDropzone">
+        <div class="ticket-main">
+          <div class="ticket-eyebrow">
+            <span class="lan-chip">⚡ ZERO CLOUD UPLOAD · 100% LOCAL</span>
+            <span class="route-text">OPEN → EDIT → SIGN → APPLY → DOWNLOAD</span>
+          </div>
+          <h1 class="hero-title">Edit, sign &amp; transform PDFs,<br/>right on your own machine.</h1>
+
+          <div class="seat-selector-bar">
+            <span class="seat-bar-label">Quick Start:</span>
+            <button class="seat-pill active" id="btnLoadSample" type="button">📄 Try Sample PDF</button>
+            <button class="seat-pill" id="btnNewBlankA4" type="button">📝 Blank A4</button>
+            <button class="seat-pill" id="btnNewBlankLetter" type="button">📋 Blank Letter</button>
+            <button class="seat-edit-btn" id="btnHeroVault" type="button">🗂️ Open Local Vault</button>
+          </div>
+        </div>
+
+        <div class="ticket-stub">
+          <span class="stub-label">DROP PDF HERE</span>
+          <div class="stub-icon">📂</div>
+          <button type="button" class="pop-btn pop-btn-black" id="btnHeroUpload">Upload PDF File</button>
+          <div class="stub-wallet">No file limits · Offline</div>
+        </div>
+      </section>
+
+      <!-- Sejda-like Quick Tool Cards (Neo-Pop Grid) -->
+      <div class="section-heading-row">
+        <div>
+          <span class="tiny-kicker">ALL SEJDA EDITOR TOOLS BUILT IN</span>
+          <h2>Pick a tool or drop any PDF to begin</h2>
+        </div>
+        <span class="pill-sticker bg-yellow">10 Core Tools + 5 Toolkit Utilities</span>
+      </div>
+
+      <section class="tool-showcase-grid">
+        <button class="dish-card tool-card-btn" data-launch-tool="text" type="button">
+          <div class="dish-art art-amber"><span>T</span><span class="prep-sticker">IN-PLACE</span></div>
+          <div class="dish-body">
+            <h3>Edit &amp; Add Text</h3>
+            <p>Click existing PDF text to edit directly, or place new styled text boxes anywhere.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-tool="sign" type="button">
+          <div class="dish-art art-coral"><span>✍️</span><span class="prep-sticker">DRAW / TYPE</span></div>
+          <div class="dish-body">
+            <h3>Sign Documents</h3>
+            <p>Draw with mouse/touch, type cursive signatures, or upload an image and save locally.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-tool="whiteout" type="button">
+          <div class="dish-art art-mint"><span>⬜</span><span class="prep-sticker">REDACT</span></div>
+          <div class="dish-body">
+            <h3>Whiteout &amp; Redact</h3>
+            <p>Cover sensitive numbers or outdated clauses with opaque whiteout or solid redaction.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-tool="annotate" type="button">
+          <div class="dish-art art-violet"><span>🖍️</span><span class="prep-sticker">MARKUP</span></div>
+          <div class="dish-body">
+            <h3>Annotate &amp; Draw</h3>
+            <p>Highlight passages, strikethrough, underline, freehand ink draw, or drop sticky notes.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-tool="forms" type="button">
+          <div class="dish-art art-cyan"><span>☑</span><span class="prep-sticker">ACROFORM</span></div>
+          <div class="dish-body">
+            <h3>Fill &amp; Create Forms</h3>
+            <p>Insert real PDF fillable text inputs, checkboxes, or stamp instant ✓ / ✕ / • symbols.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-tool="shapes" type="button">
+          <div class="dish-art art-peach"><span>🔷</span><span class="prep-sticker">VECTOR</span></div>
+          <div class="dish-body">
+            <h3>Shapes &amp; Arrows</h3>
+            <p>Draw crisp rectangles, ellipses, lines, and callout arrows with custom stroke &amp; fill.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-tool="images" type="button">
+          <div class="dish-art art-mint"><span>🖼️</span><span class="prep-sticker">PNG / JPG</span></div>
+          <div class="dish-body">
+            <h3>Insert Images</h3>
+            <p>Drop company logos, stamps, or photos onto any page and drag or resize smoothly.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-tool="find" type="button">
+          <div class="dish-art art-amber"><span>🔍</span><span class="prep-sticker">BATCH</span></div>
+          <div class="dish-body">
+            <h3>Find &amp; Replace</h3>
+            <p>Search text across every page and swap words or dates in one click across the PDF.</p>
+          </div>
+        </button>
+      </section>
+    </section>
+
+    <!-- STATE B: ACTIVE PDF EDITOR WORKSPACE -->
+    <section id="editorWorkspace" class="hidden">
+      <!-- SEJDA PRIMARY TOOLBAR -->
+      <div class="editor-toolbar-wrap">
+        <div class="editor-toolbar">
+          <div class="toolbar-group toolbar-file-group">
+            <button type="button" class="pop-btn pop-btn-sm" id="btnOpenAnother" title="Open another PDF">📂 Open</button>
+            <input type="text" id="inpDocFilename" class="doc-name-input" value="document.pdf" aria-label="Document filename" />
+          </div>
+
+          <div class="toolbar-group toolbar-tools-group" id="toolButtonBar" role="toolbar" aria-label="PDF Editing Tools">
+            <button type="button" class="tool-btn active" data-tool="select" title="Select &amp; Move (V)">
+              <span class="t-ico">🖱️</span><span>Select</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="text" title="Add or Edit Existing Text (T)">
+              <span class="t-ico">T</span><span>Text</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="links" title="Add Clickable Link (L)">
+              <span class="t-ico">🔗</span><span>Links</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="forms" title="Forms &amp; Checkmarks (F)">
+              <span class="t-ico">☑</span><span>Forms</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="images" title="Insert Image (I)">
+              <span class="t-ico">🖼️</span><span>Images</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="sign" title="Sign PDF (S)">
+              <span class="t-ico">✍️</span><span>Sign</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="whiteout" title="Whiteout / Redact (W)">
+              <span class="t-ico">⬜</span><span>Whiteout</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="annotate" title="Highlight, Underline, Strike, Draw (A)">
+              <span class="t-ico">🖍️</span><span>Annotate</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="shapes" title="Shapes &amp; Arrows (H)">
+              <span class="t-ico">🔷</span><span>Shapes</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="find" title="Find &amp; Replace (Ctrl+F)">
+              <span class="t-ico">🔍</span><span>Find</span>
+            </button>
+          </div>
+
+          <div class="toolbar-group toolbar-util-group">
+            <button type="button" class="pop-btn pop-btn-sm" id="btnUndo" title="Undo (Ctrl+Z)" disabled>↶</button>
+            <button type="button" class="pop-btn pop-btn-sm" id="btnRedo" title="Redo (Ctrl+Y)" disabled>↷</button>
+            <div class="zoom-pill">
+              <button type="button" id="btnZoomOut" title="Zoom Out">−</button>
+              <span id="lblZoomPct">115%</span>
+              <button type="button" id="btnZoomIn" title="Zoom In">+</button>
+            </div>
+            <button type="button" class="pop-btn pop-btn-sm pop-btn-lilac" id="btnToggleThumbs" title="Toggle Page Thumbnails">📑</button>
+          </div>
+        </div>
+
+        <!-- CONTEXTUAL PROPERTIES SUB-BAR -->
+        <div class="tool-subbar" id="toolSubbar"></div>
+
+        <!-- FIND & REPLACE PANEL -->
+        <div class="find-replace-bar hidden" id="findReplaceBar">
+          <div class="fr-inputs">
+            <label class="fr-field">
+              <span>Find</span>
+              <input type="text" id="inpFindText" placeholder="Search PDF text (e.g. DRAFT)" />
+            </label>
+            <label class="fr-field">
+              <span>Replace with</span>
+              <input type="text" id="inpReplaceText" placeholder="Replacement text (e.g. APPROVED)" />
+            </label>
+            <label class="fr-check">
+              <input type="checkbox" id="chkFindCase" />
+              <span>Match case</span>
+            </label>
+          </div>
+          <div class="fr-actions">
+            <span class="pill-sticker bg-yellow" id="lblFindCount">0 matches</span>
+            <button type="button" class="pop-btn pop-btn-sm" id="btnFindNext">Next</button>
+            <button type="button" class="pop-btn pop-btn-sm pop-btn-mint" id="btnReplaceOne">Replace</button>
+            <button type="button" class="pop-btn pop-btn-sm pop-btn-coral" id="btnReplaceAll">Replace All</button>
+            <button type="button" class="icon-close-btn icon-close-sm" id="btnCloseFind" aria-label="Close Find">✕</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- EDITOR STAGE: THUMBNAIL RAIL + MULTI-PAGE CANVAS -->
+      <div class="editor-stage" id="editorStage">
+        <aside class="thumb-rail" id="thumbRail">
+          <div class="thumb-rail-head">
+            <span class="tiny-kicker">PAGES</span>
+            <button type="button" class="pop-btn pop-btn-sm pop-btn-yellow" id="btnRailAddBlank">+ Page</button>
+          </div>
+          <div class="thumb-list" id="thumbList"></div>
+        </aside>
+
+        <div class="pages-viewport" id="pagesViewport">
+          <div class="pages-stack" id="pagesStack"></div>
+        </div>
+      </div>
+
+      <!-- FLOATING BOTTOM APPLY BAR (RAILBITE FLOATING TRAY) -->
+      <div id="floatingApplyBar" class="floating-tray">
+        <div class="tray-left">
+          <span class="tray-count-pill" id="applyEditCount">0</span>
+          <div>
+            <strong id="applyDocTitle">document.pdf</strong>
+            <small id="applyStatusSub">Ready · 0 edits pending</small>
+          </div>
+        </div>
+        <div class="tray-actions">
+          <button type="button" class="pop-btn pop-btn-yellow pop-btn-sm" id="btnQuickSaveVault">💾 Vault</button>
+          <button type="button" class="pop-btn pop-btn-black" id="btnApplyChanges">
+            Apply Changes →
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================
+       SCREEN 2: ORGANIZE PAGES (REORDER / ROTATE / EXTRACT)
+       ========================================================= -->
+  <main class="screen hidden" id="screenOrganize">
+    <div class="sync-hero-card bg-yellow-card">
+      <div>
+        <span class="tiny-kicker">SEJDA PAGE ORGANIZER · 100% LOCAL</span>
+        <h2>Reorder, Rotate, Duplicate &amp; Extract Pages</h2>
+        <p class="sync-status-copy" id="orgStatusCopy">Open a PDF in the Editor first, or upload one right here.</p>
+      </div>
+      <div class="hero-btn-row">
+        <button type="button" class="pop-btn" id="btnOrgUpload">📂 Open PDF</button>
+        <button type="button" class="pop-btn pop-btn-mint" id="btnOrgAddBlank">＋ Blank Page</button>
+        <button type="button" class="pop-btn pop-btn-lilac" id="btnOrgExtractSelected">⬇ Extract Selected</button>
+        <button type="button" class="pop-btn pop-btn-black" id="btnOrgBackToEditor">✏️ Back to Editor</button>
+      </div>
+    </div>
+
+    <section class="organize-grid" id="organizeGrid"></section>
+  </main>
+
+  <!-- =========================================================
+       SCREEN 3: PDF TOOLKIT (MERGE / SPLIT / CONVERT / WATERMARK)
+       ========================================================= -->
+  <main class="screen hidden" id="screenToolkit">
+    <div class="sync-hero-card">
+      <div>
+        <span class="tiny-kicker">LOCAL SEJDA PDF TOOLKIT</span>
+        <h2>Merge, Split, Convert &amp; Watermark Offline</h2>
+        <p class="sync-status-copy">Every operation runs locally in your browser using pdf-lib &amp; pdf.js — instant, unlimited, private.</p>
+      </div>
+    </div>
+
+    <div class="kds-subtabs" id="toolkitTabs">
+      <button class="kds-subtab active" data-kit-tab="merge" type="button">📎 Merge PDFs</button>
+      <button class="kds-subtab" data-kit-tab="split" type="button">✂️ Split / Extract</button>
+      <button class="kds-subtab" data-kit-tab="pdf2img" type="button">🖼️ PDF → Images</button>
+      <button class="kds-subtab" data-kit-tab="img2pdf" type="button">📄 Images → PDF</button>
+      <button class="kds-subtab" data-kit-tab="watermark" type="button">💧 Watermark &amp; Page #</button>
+    </div>
+
+    <!-- MERGE PANE -->
+    <section class="kit-pane pop-box bg-white" id="kitPaneMerge">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">COMBINE MULTIPLE PDFS</span>
+          <h3>📎 Merge PDF Files</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpMergeFiles" accept="application/pdf,.pdf" multiple class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnAddMergeFiles">＋ Add PDF Files</button>
+          <button type="button" class="pop-btn pop-btn-mint" id="btnMergeOpenEditor" disabled>✏️ Open in Editor</button>
+          <button type="button" class="pop-btn pop-btn-black" id="btnMergeDownload" disabled>⬇ Merge &amp; Download</button>
+        </div>
+      </div>
+      <div id="mergeFileList" class="kit-list empty-kit-list">
+        Add 2 or more local PDF files to reorder and combine them into one PDF.
+      </div>
+    </section>
+
+    <!-- SPLIT PANE -->
+    <section class="kit-pane pop-box bg-white hidden" id="kitPaneSplit">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">EXTRACT RANGES OR SINGLE PAGES</span>
+          <h3>✂️ Split / Extract PDF Pages</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpSplitFile" accept="application/pdf,.pdf" class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnChooseSplitFile">📂 Choose PDF</button>
+          <button type="button" class="pop-btn pop-btn-lilac" id="btnSplitUseActive">Use Open Editor PDF</button>
+        </div>
+      </div>
+      <div id="splitSourceInfo" class="kit-info-strip">No PDF selected yet.</div>
+      <div class="kit-form-row">
+        <label class="kit-field">
+          <span>Page Ranges (e.g. <code>1-2, 4</code>)</span>
+          <input type="text" id="inpSplitRanges" value="1" placeholder="1-2, 4, 6-8" />
+        </label>
+        <div class="hero-btn-row" style="align-self:flex-end;">
+          <button type="button" class="pop-btn pop-btn-black" id="btnRunSplitExtract">⬇ Extract Range PDF</button>
+          <button type="button" class="pop-btn pop-btn-coral" id="btnRunSplitAll">⬇ Split Every Page</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PDF TO IMAGES PANE -->
+    <section class="kit-pane pop-box bg-white hidden" id="kitPanePdf2img">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">HIGH-DPI RASTERIZER</span>
+          <h3>🖼️ Convert PDF Pages to PNG / JPG</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpPdf2ImgFile" accept="application/pdf,.pdf" class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnChoosePdf2Img">📂 Choose PDF</button>
+          <button type="button" class="pop-btn pop-btn-lilac" id="btnPdf2ImgUseActive">Use Open Editor PDF</button>
+        </div>
+      </div>
+      <div class="kit-form-row">
+        <label class="kit-field">
+          <span>Format</span>
+          <select id="selImgFormat" class="pop-select">
+            <option value="image/png">PNG (Lossless)</option>
+            <option value="image/jpeg">JPG (Compact)</option>
+          </select>
+        </label>
+        <label class="kit-field">
+          <span>Resolution Scale</span>
+          <select id="selImgScale" class="pop-select">
+            <option value="1.5">1.5× (Fast / Web)</option>
+            <option value="2" selected>2× (High Clarity)</option>
+            <option value="3">3× (Print Sharp)</option>
+          </select>
+        </label>
+        <button type="button" class="pop-btn pop-btn-black" id="btnRenderPdfImages" style="align-self:flex-end;">⚡ Render Pages</button>
+      </div>
+      <div id="pdf2ImgResults" class="pdf2img-grid"></div>
+    </section>
+
+    <!-- IMAGES TO PDF PANE -->
+    <section class="kit-pane pop-box bg-white hidden" id="kitPaneImg2pdf">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">BUILD PDF FROM PHOTOS &amp; SCANS</span>
+          <h3>📄 Images to PDF</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpImg2PdfFiles" accept="image/png,image/jpeg,image/webp" multiple class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnAddImg2Pdf">＋ Add Images</button>
+          <button type="button" class="pop-btn pop-btn-mint" id="btnImg2PdfOpenEditor" disabled>✏️ Open in Editor</button>
+          <button type="button" class="pop-btn pop-btn-black" id="btnImg2PdfDownload" disabled>⬇ Create &amp; Download PDF</button>
+        </div>
+      </div>
+      <div class="kit-form-row">
+        <label class="kit-field">
+          <span>Page Size</span>
+          <select id="selImgPageSize" class="pop-select">
+            <option value="A4">A4 Portrait</option>
+            <option value="LETTER">US Letter</option>
+            <option value="FIT">Fit Exact Image Size</option>
+          </select>
+        </label>
+        <label class="kit-field">
+          <span>Margin (pt)</span>
+          <input type="number" id="inpImgMargin" value="24" min="0" max="96" class="pop-input-num" />
+        </label>
+      </div>
+      <div id="img2PdfList" class="kit-list empty-kit-list">
+        Add PNG, JPG, or WebP images to build a multi-page PDF locally.
+      </div>
+    </section>
+
+    <!-- WATERMARK & PAGE NUMBERS PANE -->
+    <section class="kit-pane pop-box bg-white hidden" id="kitPaneWatermark">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">STAMP ACROSS EVERY PAGE</span>
+          <h3>💧 Watermark &amp; Page Numbers</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpWmFile" accept="application/pdf,.pdf" class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnChooseWmFile">📂 Choose PDF</button>
+          <button type="button" class="pop-btn pop-btn-lilac" id="btnWmUseActive">Use Open Editor PDF</button>
+        </div>
+      </div>
+      <div id="wmSourceInfo" class="kit-info-strip">Select a PDF or use the currently open Editor PDF.</div>
+      <div class="kit-form-grid">
+        <label class="kit-field">
+          <span>Watermark Text (optional)</span>
+          <input type="text" id="inpWmText" value="CONFIDENTIAL" placeholder="e.g. CONFIDENTIAL or DRAFT" />
+        </label>
+        <label class="kit-field">
+          <span>Watermark Opacity (0.05 – 0.8)</span>
+          <input type="number" id="inpWmOpacity" value="0.2" step="0.05" min="0.05" max="0.8" class="pop-input-num" />
+        </label>
+        <label class="kit-field">
+          <span>Watermark Color</span>
+          <input type="color" id="inpWmColor" value="#FF6B57" class="pop-color-inp" />
+        </label>
+        <label class="kit-field">
+          <span>Page Numbers Position</span>
+          <select id="selPageNumPos" class="pop-select">
+            <option value="bottom-center">Bottom Center (Page 1 of N)</option>
+            <option value="bottom-right">Bottom Right (1 / N)</option>
+            <option value="top-right">Top Right (Page 1)</option>
+            <option value="none">No Page Numbers</option>
+          </select>
+        </label>
+      </div>
+      <div class="hero-btn-row" style="margin-top:16px;">
+        <button type="button" class="pop-btn pop-btn-mint" id="btnApplyWmToEditor">✏️ Apply &amp; Open in Editor</button>
+        <button type="button" class="pop-btn pop-btn-black" id="btnApplyWmDownload">⬇ Apply &amp; Download PDF</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================
+       SCREEN 4: LOCAL VAULT (LOCAL SAVED DOCUMENTS)
+       ========================================================= -->
+  <main class="screen hidden" id="screenVault">
+    <div class="sync-hero-card bg-mint-card">
+      <div>
+        <span class="tiny-kicker">ON-DISK LOCAL LIBRARY · ZERO CLOUD</span>
+        <h2>Your Local PDF Vault</h2>
+        <p class="sync-status-copy">Documents saved here live strictly in your browser's local IndexedDB storage — 100% private, zero cloud, zero backend.</p>
+      </div>
+      <div class="hero-btn-row">
+        <button type="button" class="pop-btn pop-btn-yellow" id="btnVaultRefresh">↻ Refresh</button>
+        <button type="button" class="pop-btn pop-btn-black" id="btnVaultSaveCurrent">💾 Save Active PDF</button>
+      </div>
+    </div>
+
+    <section class="kds-tickets-grid" id="vaultGrid"></section>
+  </main>
+
+  <!-- =========================================================
+       MODAL 1: SIGNATURE STUDIO (DRAW / TYPE / UPLOAD)
+       ========================================================= -->
+  <div id="signModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="signModalTitle">
+    <div class="checkout-sheet modal-wide">
+      <div class="sheet-head">
+        <div>
+          <span class="tiny-kicker">SEJDA SIGNATURE STUDIO</span>
+          <h2 id="signModalTitle">Create or Pick Signature</h2>
+        </div>
+        <button type="button" class="icon-close-btn" id="btnCloseSignModal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="kds-subtabs" id="signModeTabs" style="margin-bottom:14px;">
+        <button type="button" class="kds-subtab active" data-sign-tab="draw">✍️ Draw</button>
+        <button type="button" class="kds-subtab" data-sign-tab="type">🔤 Type</button>
+        <button type="button" class="kds-subtab" data-sign-tab="upload">📁 Upload</button>
+      </div>
+
+      <!-- DRAW TAB -->
+      <div id="signPaneDraw">
+        <div class="sign-pad-controls">
+          <div class="color-swatches" id="signInkSwatches">
+            <button type="button" class="swatch active" data-color="#141414" style="background:#141414" title="Ink Black"></button>
+            <button type="button" class="swatch" data-color="#1D4ED8" style="background:#1D4ED8" title="Royal Blue"></button>
+            <button type="button" class="swatch" data-color="#DC2626" style="background:#DC2626" title="Crimson Red"></button>
+          </div>
+          <button type="button" class="pop-btn pop-btn-sm" id="btnClearSignPad">Clear Pad</button>
+        </div>
+        <canvas id="signCanvas" width="520" height="170" class="sign-canvas"></canvas>
+      </div>
+
+      <!-- TYPE TAB -->
+      <div id="signPaneType" class="hidden">
+        <input type="text" id="inpTypeSignature" value="Amsyar Studio" placeholder="Type your full name" />
+        <div class="type-sign-grid" id="typeSignOptions">
+          <button type="button" class="type-sign-card active" data-font="'Dancing Script', cursive">Amsyar Studio</button>
+          <button type="button" class="type-sign-card" data-font="'Pacifico', cursive">Amsyar Studio</button>
+          <button type="button" class="type-sign-card" data-font="'Caveat', cursive">Amsyar Studio</button>
+          <button type="button" class="type-sign-card" data-font="Georgia, serif" style="font-style:italic">Amsyar Studio</button>
+        </div>
+      </div>
+
+      <!-- UPLOAD TAB -->
+      <div id="signPaneUpload" class="hidden">
+        <div class="sign-upload-box">
+          <p>Choose a transparent PNG or JPG signature scan:</p>
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnTriggerSignUpload">📁 Choose Signature Image</button>
+          <img id="signUploadPreview" class="sign-upload-preview hidden" alt="Signature preview" />
+        </div>
+      </div>
+
+      <!-- SAVED SIGNATURES -->
+      <div class="sheet-section" style="margin-top:14px;">
+        <span class="tiny-kicker">SAVED LOCAL SIGNATURES (CLICK TO PLACE)</span>
+        <div id="savedSignaturesRow" class="saved-sign-row"></div>
+      </div>
+
+      <div class="welcome-actions" style="margin-top:16px;">
+        <button type="button" class="pop-btn pop-btn-yellow" id="btnSaveAndPlaceSign">Save &amp; Place on PDF →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL 2: LINK TARGET EDITOR
+       ========================================================= -->
+  <div id="linkModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="checkout-sheet">
+      <div class="sheet-head">
+        <div>
+          <span class="tiny-kicker">CLICKABLE PDF ANNOTATION</span>
+          <h2>Configure Link</h2>
+        </div>
+        <button type="button" class="icon-close-btn" id="btnCloseLinkModal" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-section">
+        <label class="kit-field" style="margin-bottom:10px;">
+          <span>Link Type</span>
+          <select id="selLinkType" class="pop-select">
+            <option value="url">External Web URL (https://...)</option>
+            <option value="page">Internal Page Jump</option>
+          </select>
+        </label>
+        <label class="kit-field" id="linkUrlWrap">
+          <span>Target URL</span>
+          <input type="text" id="inpLinkUrl" value="https://example.com" placeholder="https://..." />
+        </label>
+        <label class="kit-field hidden" id="linkPageWrap">
+          <span>Target Page Number</span>
+          <input type="number" id="inpLinkPage" value="1" min="1" class="pop-input-num" />
+        </label>
+      </div>
+      <div class="welcome-actions" style="margin-top:16px;">
+        <button type="button" class="pop-btn pop-btn-coral" id="btnDeleteLinkObj">Delete</button>
+        <button type="button" class="pop-btn pop-btn-mint" id="btnSaveLinkObj">Save Link</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL 3: APPLY CHANGES & DOWNLOAD RESULT
+       ========================================================= -->
+  <div id="exportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="checkout-sheet">
+      <div class="sheet-head">
+        <div>
+          <span class="tiny-kicker">COMPILED 100% LOCALLY</span>
+          <h2>Your PDF is Ready!</h2>
+        </div>
+        <button type="button" class="icon-close-btn" id="btnCloseExportModal" aria-label="Close">✕</button>
+      </div>
+
+      <div class="prio-trio" style="margin-bottom:14px;">
+        <div class="prio-tile bg-yellow-soft">
+          <span>Pages</span>
+          <strong id="expPages">0</strong>
+          <small>Exported</small>
+        </div>
+        <div class="prio-tile bg-mint-soft">
+          <span>Edits Baked</span>
+          <strong id="expEdits">0</strong>
+          <small>Applied</small>
+        </div>
+        <div class="prio-tile bg-lilac-soft">
+          <span>File Size</span>
+          <strong id="expSize">0 KB</strong>
+          <small>Local PDF</small>
+        </div>
+      </div>
+
+      <label class="kit-field" style="margin-bottom:16px;">
+        <span>Download Filename</span>
+        <input type="text" id="inpExportFilename" value="edited-document.pdf" />
+      </label>
+
+      <div class="export-actions-stack">
+        <button type="button" class="pop-btn pop-btn-coral full-w btn-lg" id="btnDownloadFinalPdf">⬇ Download Edited PDF</button>
+        <button type="button" class="pop-btn pop-btn-mint full-w" id="btnSaveFinalToVault">🗂️ Save Copy to Local Vault</button>
+        <button type="button" class="pop-btn full-w" id="btnContinueEditing">← Keep Editing</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL 4: QUICK GUIDE & SHORTCUTS (RAILBITE WELCOME STYLE)
+       ========================================================= -->
+  <div id="guideModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="welcome-card">
+      <div class="welcome-ribbon">📄 PDFBITE · LOCAL SEJDA STUDIO GUIDE</div>
+      <div class="welcome-body">
+        <h2>Sejda power, RailBite feel, 100% Local.</h2>
+        <p class="welcome-lead">
+          Everything — text editing, Find &amp; Replace, signatures, AcroForms, whiteout, merging, splitting, and image conversion — runs locally on your PC with zero cloud uploads.
+        </p>
+
+        <div class="welcome-steps-preview">
+          <div class="w-mini-step bg-yellow-soft">
+            <span>T</span>
+            <div>
+              <strong>Edit Existing PDF Text In-Place</strong>
+              <small>Choose <b>Text (T)</b> and click any existing word on the page to rewrite it, or click empty space to add new text.</small>
+            </div>
+          </div>
+          <div class="w-mini-step bg-mint-soft">
+            <span>✍️</span>
+            <div>
+              <strong>Sign, Whiteout, Forms &amp; Annotate</strong>
+              <small>Drag to draw whiteout/shapes/highlights/links, place saved signatures, and bake real fillable PDF form fields.</small>
+            </div>
+          </div>
+          <div class="w-mini-step bg-cyan-soft">
+            <span>⌨️</span>
+            <div>
+              <strong>Keyboard Shortcuts</strong>
+              <small><b>Ctrl+Z</b> Undo · <b>Ctrl+Y</b> Redo · <b>Ctrl+F</b> Find &amp; Replace · <b>Del</b> Delete selected · <b>Esc</b> Select tool.</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="welcome-actions">
+          <button type="button" class="pop-btn" id="btnCloseGuide">Got It</button>
+          <button type="button" class="pop-btn pop-btn-coral" id="btnGuideLoadSample">Load Sample PDF →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOCAL VENDOR LIBS (100% STATIC, ZERO NPM / ZERO CDN) -->
+  <script src="./vendor/pdf-lib.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

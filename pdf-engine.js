@@ -1,0 +1,758 @@
+// Local PDF.js + pdf-lib engine (100% static & offline, served from ./vendor/)
+import * as pdfjsLib from './vendor/pdf.min.mjs';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
+
+const PDFLib = window.PDFLib;
+
+export function formatBytes(bytes) {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function hexToRgbNorm(hex) {
+  const clean = String(hex || '#141414').replace('#', '');
+  const full = clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean.padEnd(6, '0').slice(0, 6);
+  const num = parseInt(full, 16);
+  return {
+    r: ((num >> 16) & 255) / 255,
+    g: ((num >> 8) & 255) / 255,
+    b: (num & 255) / 255
+  };
+}
+
+export function hexToPdfRgb(hex) {
+  const { r, g, b } = hexToRgbNorm(hex);
+  return PDFLib.rgb(r, g, b);
+}
+
+export function toWinAnsiSafe(text) {
+  return String(text || '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/\u2013/g, '-')
+    .replace(/\u2014/g, '--')
+    .replace(/\u2026/g, '...')
+    .replace(/\u2022/g, '*')
+    .replace(/\u2192/g, '->')
+    .replace(/\u2190/g, '<-')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[^\x09\x0A\x0D\x20-\xFF]/g, '');
+}
+
+export async function createBlankPdfBytes(preset = 'A4') {
+  const doc = await PDFLib.PDFDocument.create();
+  const dims = preset === 'LETTER' ? [612, 792] : [595.28, 841.89];
+  doc.addPage(dims);
+  return await doc.save();
+}
+
+export async function generateSamplePdfBytes() {
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const pdfDoc = await PDFDocument.create();
+  const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const fontMono = await pdfDoc.embedFont(StandardFonts.Courier);
+
+  const p1 = pdfDoc.addPage([595.28, 841.89]);
+  const { width, height } = p1.getSize();
+
+  p1.drawRectangle({ x: 36, y: height - 115, width: width - 72, height: 78, color: rgb(1, 0.85, 0.30), borderColor: rgb(0.08, 0.08, 0.08), borderWidth: 2 });
+  p1.drawText('PDFBITE STUDIO — SERVICE AGREEMENT & INVOICE', { x: 54, y: height - 68, size: 17, font: fontBold, color: rgb(0.08, 0.08, 0.08) });
+  p1.drawText('Document #PB-2026-0042  |  100% Static Local Sample PDF  |  Click any text to edit in-place', { x: 54, y: height - 92, size: 10, font: fontRegular, color: rgb(0.18, 0.18, 0.2) });
+
+  p1.drawText('Client Details', { x: 42, y: height - 155, size: 13, font: fontBold, color: rgb(0.08, 0.08, 0.08) });
+  p1.drawText('Customer Name: Acme Rail Express Sdn. Bhd.', { x: 42, y: height - 178, size: 11, font: fontRegular });
+  p1.drawText('Project Title: Onboard Offline PDF Workflow Upgrade', { x: 42, y: height - 196, size: 11, font: fontRegular });
+  p1.drawText('Contact Email: ops@railbite.local', { x: 42, y: height - 214, size: 11, font: fontRegular });
+  p1.drawText('Due Date: December 15, 2026', { x: 350, y: height - 178, size: 11, font: fontRegular });
+  p1.drawText('Status: DRAFT (Pending Signature)', { x: 350, y: height - 196, size: 11, font: fontBold, color: rgb(0.85, 0.25, 0.18) });
+
+  p1.drawRectangle({ x: 42, y: height - 270, width: width - 84, height: 26, color: rgb(0.95, 0.93, 1), borderColor: rgb(0.08, 0.08, 0.08), borderWidth: 1.2 });
+  p1.drawText('Item Description', { x: 52, y: height - 261, size: 10.5, font: fontBold });
+  p1.drawText('Qty', { x: 360, y: height - 261, size: 10.5, font: fontBold });
+  p1.drawText('Unit Price', { x: 415, y: height - 261, size: 10.5, font: fontBold });
+  p1.drawText('Total', { x: 495, y: height - 261, size: 10.5, font: fontBold });
+
+  const rows = [
+    ['Local PDF Editor Engine & Offline Viewer', '1', 'RM 1,200.00', 'RM 1,200.00'],
+    ['Interactive Forms, Signatures & Whiteout Suite', '1', 'RM 850.00', 'RM 850.00'],
+    ['Page Organizer, Merge & Watermark Toolkit', '1', 'RM 450.00', 'RM 450.00']
+  ];
+  rows.forEach((row, idx) => {
+    const y = height - 298 - idx * 28;
+    p1.drawLine({ start: { x: 42, y: y - 8 }, end: { x: width - 42, y: y - 8 }, thickness: 0.7, color: rgb(0.82, 0.82, 0.85) });
+    p1.drawText(row[0], { x: 52, y, size: 10.5, font: fontRegular });
+    p1.drawText(row[1], { x: 366, y, size: 10.5, font: fontMono });
+    p1.drawText(row[2], { x: 415, y, size: 10.5, font: fontMono });
+    p1.drawText(row[3], { x: 495, y, size: 10.5, font: fontMono });
+  });
+
+  p1.drawText('Grand Total: RM 2,500.00', { x: 392, y: height - 398, size: 13, font: fontBold });
+
+  p1.drawText('Try Editing This Sample Page:', { x: 42, y: height - 450, size: 13, font: fontBold });
+  const tips = [
+    '1. Select the TEXT tool and click "Acme Rail Express" above to edit existing PDF text in-place.',
+    '2. Use FIND & REPLACE to swap "DRAFT" with "APPROVED" across every page instantly.',
+    '3. Try WHITEOUT over confidential notes, HIGHLIGHT key clauses, or drop a SHAPE / LINK.',
+    '4. Open SIGN to draw or type your signature and place it in the approval box below.',
+    '5. Add FORM checkboxes or text inputs, then hit "Apply Changes" to download the real PDF.'
+  ];
+  tips.forEach((line, idx) => {
+    p1.drawText(line, { x: 48, y: height - 474 - idx * 20, size: 10.2, font: fontRegular, color: rgb(0.22, 0.22, 0.25) });
+  });
+
+  p1.drawRectangle({ x: 42, y: 120, width: 240, height: 92, color: rgb(0.99, 0.99, 0.97), borderColor: rgb(0.08, 0.08, 0.08), borderWidth: 1.2 });
+  p1.drawText('Authorized Signature:', { x: 52, y: 192, size: 10, font: fontBold });
+  p1.drawLine({ start: { x: 54, y: 145 }, end: { x: 266, y: 145 }, thickness: 1, color: rgb(0.4, 0.4, 0.45) });
+  p1.drawText('Sign here using the Sign tool', { x: 54, y: 130, size: 8.5, font: fontRegular, color: rgb(0.5, 0.5, 0.55) });
+
+  p1.drawRectangle({ x: 312, y: 120, width: 240, height: 92, color: rgb(0.99, 0.99, 0.97), borderColor: rgb(0.08, 0.08, 0.08), borderWidth: 1.2 });
+  p1.drawText('Approval Date & Stamp:', { x: 322, y: 192, size: 10, font: fontBold });
+  p1.drawLine({ start: { x: 324, y: 145 }, end: { x: 536, y: 145 }, thickness: 1, color: rgb(0.4, 0.4, 0.45) });
+  p1.drawText('Add a date or checkmark stamp', { x: 324, y: 130, size: 8.5, font: fontRegular, color: rgb(0.5, 0.5, 0.55) });
+
+  p1.drawText('Page 1 of 2 — Generated 100% locally in your browser by PDFBite', { x: 165, y: 40, size: 9, font: fontRegular, color: rgb(0.45, 0.45, 0.5) });
+
+  const p2 = pdfDoc.addPage([595.28, 841.89]);
+  p2.drawRectangle({ x: 36, y: height - 95, width: width - 72, height: 54, color: rgb(0.29, 0.87, 0.50), borderColor: rgb(0.08, 0.08, 0.08), borderWidth: 2 });
+  p2.drawText('PAGE 2 — TERMS, PRIVACY & PAGE ORGANIZER TEST', { x: 54, y: height - 74, size: 15, font: fontBold });
+
+  p2.drawText('100% Local Processing Guarantee', { x: 42, y: height - 140, size: 13, font: fontBold });
+  p2.drawText('All PDF rendering, text replacement, signing, merging, splitting, and exporting occur locally.', { x: 42, y: height - 164, size: 10.5, font: fontRegular });
+  p2.drawText('No files are uploaded to third-party servers. Status: DRAFT copy for local verification.', { x: 42, y: height - 182, size: 10.5, font: fontRegular });
+
+  p2.drawText('Confidential Notes (Try Whiteout Tool Here):', { x: 42, y: height - 230, size: 12, font: fontBold });
+  p2.drawRectangle({ x: 42, y: height - 295, width: width - 84, height: 52, color: rgb(1, 0.91, 0.89), borderColor: rgb(0.08, 0.08, 0.08), borderWidth: 1 });
+  p2.drawText('INTERNAL CODE: RAIL-9102-SECRET  |  BUDGET CAP: RM 99,000', { x: 54, y: height - 274, size: 11, font: fontMono });
+
+  p2.drawText('Quick Form Checklist (Use Forms Tool to add Checkboxes):', { x: 42, y: height - 345, size: 12, font: fontBold });
+  p2.drawText('[   ]  Reviewed invoice totals and local vault storage', { x: 52, y: height - 372, size: 11, font: fontRegular });
+  p2.drawText('[   ]  Verified signature and whiteout redaction', { x: 52, y: height - 394, size: 11, font: fontRegular });
+  p2.drawText('[   ]  Ready to export final PDF document', { x: 52, y: height - 416, size: 11, font: fontRegular });
+
+  p2.drawText('Page 2 of 2 — Try rotating, duplicating, or reordering this page in Organize Pages', { x: 130, y: 40, size: 9, font: fontRegular, color: rgb(0.45, 0.45, 0.5) });
+
+  return await pdfDoc.save();
+}
+
+export async function loadPdfJsDocument(uint8Array) {
+  // Clone bytes because pdf.js transfers the ArrayBuffer to its worker
+  const copy = new Uint8Array(uint8Array);
+  const loadingTask = pdfjsLib.getDocument({
+    data: copy,
+    cMapUrl: new URL('./vendor/cmaps/', import.meta.url).href,
+    cMapPacked: true,
+    standardFontDataUrl: new URL('./vendor/standard_fonts/', import.meta.url).href
+  });
+  return await loadingTask.promise;
+}
+
+export async function renderPageToCanvas(pdfJsDoc, pageModel, canvas, scale = 1.15) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  if (pageModel.sourceIndex === null) {
+    // Blank newly inserted page
+    const isSwapped = pageModel.rotation === 90 || pageModel.rotation === 270;
+    const ptW = isSwapped ? pageModel.baseHeight : pageModel.baseWidth;
+    const ptH = isSwapped ? pageModel.baseWidth : pageModel.baseHeight;
+    const cssW = Math.round(ptW * scale);
+    const cssH = Math.round(ptH * scale);
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, cssW, cssH);
+    return { ptW, ptH, cssW, cssH, textItems: [] };
+  }
+
+  const pdfPage = await pdfJsDoc.getPage(pageModel.sourceIndex + 1);
+  const effectiveRotation = ((pdfPage.rotate || 0) + (pageModel.rotation || 0)) % 360;
+  const vp1 = pdfPage.getViewport({ scale: 1, rotation: effectiveRotation });
+  const vp = pdfPage.getViewport({ scale, rotation: effectiveRotation });
+
+  const cssW = Math.round(vp.width);
+  const cssH = Math.round(vp.height);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, cssW, cssH);
+
+  await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+
+  // Extract existing text items in 1.0x visual PDF points (top-left origin)
+  const textContent = await pdfPage.getTextContent();
+  const textItems = [];
+  for (let i = 0; i < textContent.items.length; i++) {
+    const item = textContent.items[i];
+    if (!item.str || !item.str.trim()) continue;
+    const tx = pdfjsLib.Util.transform(vp1.transform, item.transform);
+    const fontHeight = Math.max(8, Math.hypot(tx[2], tx[3]) || Math.abs(item.height) || 12);
+    const width = Math.max(8, (item.width || item.str.length * fontHeight * 0.52));
+    const x = tx[4];
+    const baselineY = tx[5];
+    const y = baselineY - fontHeight * 0.85;
+    textItems.push({
+      id: `txt-${pageModel.uid}-${i}`,
+      str: item.str,
+      x,
+      y,
+      w: width,
+      h: fontHeight * 1.18,
+      fontSize: Math.round(fontHeight * 10) / 10,
+      fontName: item.fontName || ''
+    });
+  }
+
+  return {
+    ptW: vp1.width,
+    ptH: vp1.height,
+    cssW,
+    cssH,
+    textItems
+  };
+}
+
+function getStandardFontKey(fontFamily, bold, italic) {
+  const f = (fontFamily || 'Helvetica').toLowerCase();
+  if (f.includes('times') || f.includes('serif')) {
+    if (bold && italic) return PDFLib.StandardFonts.TimesRomanBoldItalic;
+    if (bold) return PDFLib.StandardFonts.TimesRomanBold;
+    if (italic) return PDFLib.StandardFonts.TimesRomanItalic;
+    return PDFLib.StandardFonts.TimesRoman;
+  }
+  if (f.includes('courier') || f.includes('mono')) {
+    if (bold && italic) return PDFLib.StandardFonts.CourierBoldOblique;
+    if (bold) return PDFLib.StandardFonts.CourierBold;
+    if (italic) return PDFLib.StandardFonts.CourierOblique;
+    return PDFLib.StandardFonts.Courier;
+  }
+  if (bold && italic) return PDFLib.StandardFonts.HelveticaBoldOblique;
+  if (bold) return PDFLib.StandardFonts.HelveticaBold;
+  if (italic) return PDFLib.StandardFonts.HelveticaOblique;
+  return PDFLib.StandardFonts.Helvetica;
+}
+
+async function dataUrlToBytes(dataUrl) {
+  const res = await fetch(dataUrl);
+  const ab = await res.arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+async function normalizeImageToPngBytes(dataUrl) {
+  return await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth || img.width || 200;
+      c.height = img.naturalHeight || img.height || 100;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      c.toBlob(async (blob) => {
+        if (!blob) return reject(new Error('Image conversion failed.'));
+        resolve(new Uint8Array(await blob.arrayBuffer()));
+      }, 'image/png');
+    };
+    img.onerror = () => reject(new Error('Failed to load embedded image.'));
+    img.src = dataUrl;
+  });
+}
+
+function addLinkAnnotation(pdfDoc, outPage, rect, linkObj, outPages) {
+  const { PDFName, PDFString, PDFArray } = PDFLib;
+  const ctx = pdfDoc.context;
+  let annotDict;
+
+  if (linkObj.linkType === 'page') {
+    const targetIdx = Math.max(0, Math.min(outPages.length - 1, (Number(linkObj.targetPage) || 1) - 1));
+    const targetRef = outPages[targetIdx].ref;
+    annotDict = ctx.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: rect,
+      Border: [0, 0, 0],
+      Dest: [targetRef, PDFName.of('Fit')]
+    });
+  } else {
+    const safeUrl = String(linkObj.url || 'https://example.com').trim();
+    annotDict = ctx.obj({
+      Type: 'Annot',
+      Subtype: 'Link',
+      Rect: rect,
+      Border: [0, 0, 0],
+      A: {
+        Type: 'Action',
+        S: 'URI',
+        URI: PDFString.of(safeUrl)
+      }
+    });
+  }
+
+  const annotRef = ctx.register(annotDict);
+  let annots = outPage.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+  if (!annots) {
+    annots = ctx.obj([]);
+    outPage.node.set(PDFName.of('Annots'), annots);
+  }
+  annots.push(annotRef);
+}
+
+/**
+ * Compiles the source PDF + page operations (reorder, rotate, blank, duplicate, delete)
+ * + all editor objects (text, whiteout, shapes, drawings, highlights, images, signatures,
+ * clickable links, AcroForm inputs & checkboxes) into a real standards-compliant PDF Uint8Array.
+ */
+export async function compileEditedPdf(sourceBytes, pages, objectsByPage) {
+  const srcDoc = sourceBytes ? await PDFLib.PDFDocument.load(sourceBytes, { ignoreEncryption: true }) : null;
+  const outDoc = await PDFLib.PDFDocument.create();
+  const fontCache = new Map();
+  const imgCache = new Map();
+
+  async function getFont(fontFamily, bold, italic) {
+    const key = getStandardFontKey(fontFamily, bold, italic);
+    if (!fontCache.has(key)) {
+      fontCache.set(key, await outDoc.embedFont(key));
+    }
+    return fontCache.get(key);
+  }
+
+  async function getEmbeddedImage(dataUrl) {
+    if (imgCache.has(dataUrl)) return imgCache.get(dataUrl);
+    let embedded;
+    if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) {
+      embedded = await outDoc.embedJpg(await dataUrlToBytes(dataUrl));
+    } else if (dataUrl.startsWith('data:image/png')) {
+      embedded = await outDoc.embedPng(await dataUrlToBytes(dataUrl));
+    } else {
+      embedded = await outDoc.embedPng(await normalizeImageToPngBytes(dataUrl));
+    }
+    imgCache.set(dataUrl, embedded);
+    return embedded;
+  }
+
+  const outPages = [];
+
+  // Pass 1: Create / copy / orient all pages in final order
+  for (const p of pages) {
+    let outPage;
+    if (p.sourceIndex === null || !srcDoc) {
+      const swapped = p.rotation === 90 || p.rotation === 270;
+      const w = swapped ? p.baseHeight : p.baseWidth;
+      const h = swapped ? p.baseWidth : p.baseHeight;
+      outPage = outDoc.addPage([w, h]);
+    } else {
+      const srcPage = srcDoc.getPage(p.sourceIndex);
+      const origRot = ((srcPage.getRotation().angle || 0) % 360 + 360) % 360;
+      const effRot = (origRot + (p.rotation || 0)) % 360;
+      const pageObjs = objectsByPage[p.uid] || [];
+
+      if (effRot === 0) {
+        const [copied] = await outDoc.copyPages(srcDoc, [p.sourceIndex]);
+        outPage = outDoc.addPage(copied);
+      } else if (pageObjs.length === 0) {
+        const [copied] = await outDoc.copyPages(srcDoc, [p.sourceIndex]);
+        copied.setRotation(PDFLib.degrees(effRot));
+        outPage = outDoc.addPage(copied);
+      } else {
+        // Embed rotated page upright so user annotations align 1:1
+        const { width: W, height: H } = srcPage.getSize();
+        const embedded = await outDoc.embedPage(srcPage);
+        if (effRot === 90) {
+          outPage = outDoc.addPage([H, W]);
+          outPage.drawPage(embedded, { x: 0, y: W, rotate: PDFLib.degrees(-90) });
+        } else if (effRot === 180) {
+          outPage = outDoc.addPage([W, H]);
+          outPage.drawPage(embedded, { x: W, y: H, rotate: PDFLib.degrees(180) });
+        } else {
+          outPage = outDoc.addPage([H, W]);
+          outPage.drawPage(embedded, { x: H, y: 0, rotate: PDFLib.degrees(90) });
+        }
+      }
+    }
+    outPages.push(outPage);
+  }
+
+  const form = outDoc.getForm();
+  let formFieldCounter = 1;
+
+  // Pass 2: Bake every overlay object onto its page
+  for (let idx = 0; idx < pages.length; idx++) {
+    const p = pages[idx];
+    const outPage = outPages[idx];
+    const { width: pageW, height: pageH } = outPage.getSize();
+    const objs = objectsByPage[p.uid] || [];
+
+    for (const obj of objs) {
+      const opacity = obj.opacity !== undefined ? Number(obj.opacity) : 1;
+
+      if (obj.type === 'whiteout') {
+        const pdfY = pageH - obj.y - obj.h;
+        outPage.drawRectangle({
+          x: obj.x,
+          y: pdfY,
+          width: obj.w,
+          height: obj.h,
+          color: hexToPdfRgb(obj.fill || '#FFFFFF'),
+          borderColor: obj.bordered ? hexToPdfRgb('#141414') : undefined,
+          borderWidth: obj.bordered ? 1 : 0,
+          opacity
+        });
+      } else if (obj.type === 'highlight') {
+        const pdfY = pageH - obj.y - obj.h;
+        outPage.drawRectangle({
+          x: obj.x,
+          y: pdfY,
+          width: obj.w,
+          height: obj.h,
+          color: hexToPdfRgb(obj.color || '#FFD84D'),
+          opacity: obj.opacity ?? 0.38
+        });
+      } else if (obj.type === 'strike' || obj.type === 'underline') {
+        const yLine = obj.type === 'strike'
+          ? pageH - (obj.y + obj.h * 0.5)
+          : pageH - (obj.y + obj.h - 1.5);
+        outPage.drawLine({
+          start: { x: obj.x, y: yLine },
+          end: { x: obj.x + obj.w, y: yLine },
+          thickness: Number(obj.strokeWidth) || 2,
+          color: hexToPdfRgb(obj.color || '#FF6B57'),
+          opacity
+        });
+      } else if (obj.type === 'rect') {
+        const pdfY = pageH - obj.y - obj.h;
+        outPage.drawRectangle({
+          x: obj.x,
+          y: pdfY,
+          width: obj.w,
+          height: obj.h,
+          color: obj.fill && obj.fill !== 'transparent' ? hexToPdfRgb(obj.fill) : undefined,
+          borderColor: hexToPdfRgb(obj.stroke || '#141414'),
+          borderWidth: Number(obj.strokeWidth) || 2,
+          opacity
+        });
+      } else if (obj.type === 'ellipse') {
+        outPage.drawEllipse({
+          x: obj.x + obj.w / 2,
+          y: pageH - (obj.y + obj.h / 2),
+          xScale: obj.w / 2,
+          yScale: obj.h / 2,
+          color: obj.fill && obj.fill !== 'transparent' ? hexToPdfRgb(obj.fill) : undefined,
+          borderColor: hexToPdfRgb(obj.stroke || '#141414'),
+          borderWidth: Number(obj.strokeWidth) || 2,
+          opacity
+        });
+      } else if (obj.type === 'line' || obj.type === 'arrow') {
+        const sx = obj.x1;
+        const sy = pageH - obj.y1;
+        const ex = obj.x2;
+        const ey = pageH - obj.y2;
+        const color = hexToPdfRgb(obj.stroke || '#141414');
+        const thickness = Number(obj.strokeWidth) || 2.5;
+        outPage.drawLine({ start: { x: sx, y: sy }, end: { x: ex, y: ey }, thickness, color, opacity });
+
+        if (obj.type === 'arrow') {
+          const angle = Math.atan2(ey - sy, ex - sx);
+          const headLen = Math.max(9, thickness * 4.2);
+          const a1 = angle + Math.PI * 0.82;
+          const a2 = angle - Math.PI * 0.82;
+          outPage.drawLine({
+            start: { x: ex, y: ey },
+            end: { x: ex + Math.cos(a1) * headLen, y: ey + Math.sin(a1) * headLen },
+            thickness,
+            color,
+            opacity
+          });
+          outPage.drawLine({
+            start: { x: ex, y: ey },
+            end: { x: ex + Math.cos(a2) * headLen, y: ey + Math.sin(a2) * headLen },
+            thickness,
+            color,
+            opacity
+          });
+        }
+      } else if (obj.type === 'draw' && Array.isArray(obj.points) && obj.points.length > 1) {
+        const color = hexToPdfRgb(obj.color || '#141414');
+        const thickness = Number(obj.strokeWidth) || 2.5;
+        for (let i = 1; i < obj.points.length; i++) {
+          const a = obj.points[i - 1];
+          const b = obj.points[i];
+          outPage.drawLine({
+            start: { x: a.x, y: pageH - a.y },
+            end: { x: b.x, y: pageH - b.y },
+            thickness,
+            color,
+            opacity
+          });
+        }
+      } else if (obj.type === 'text') {
+        const fontSize = Number(obj.fontSize) || 14;
+        const font = await getFont(obj.fontFamily, obj.bold, obj.italic);
+        const lines = toWinAnsiSafe(obj.text || '').split('\n');
+        const lineHeight = fontSize * 1.24;
+
+        // If replacing existing PDF text or background fill enabled, paint backdrop first
+        if (obj.bgFill && obj.bgFill !== 'transparent') {
+          const boxW = Math.max(obj.w || 60, ...lines.map((ln) => font.widthOfTextAtSize(ln, fontSize) + 6));
+          const boxH = Math.max(obj.h || fontSize * 1.35, lines.length * lineHeight + 4);
+          outPage.drawRectangle({
+            x: obj.x - 2,
+            y: pageH - obj.y - boxH + 2,
+            width: boxW + 4,
+            height: boxH,
+            color: hexToPdfRgb(obj.bgFill)
+          });
+        }
+
+        const color = hexToPdfRgb(obj.color || '#141414');
+        lines.forEach((line, lineIdx) => {
+          if (!line) return;
+          const drawY = pageH - obj.y - fontSize * 0.88 - lineIdx * lineHeight;
+          outPage.drawText(line, {
+            x: obj.x + 2,
+            y: drawY,
+            size: fontSize,
+            font,
+            color,
+            opacity
+          });
+        });
+      } else if (obj.type === 'note') {
+        const pdfY = pageH - obj.y - obj.h;
+        outPage.drawRectangle({
+          x: obj.x,
+          y: pdfY,
+          width: obj.w,
+          height: obj.h,
+          color: hexToPdfRgb('#FFD84D'),
+          borderColor: hexToPdfRgb('#141414'),
+          borderWidth: 1.5
+        });
+        const font = await getFont('Helvetica', false, false);
+        const safeText = toWinAnsiSafe(obj.text || 'Note');
+        outPage.drawText(safeText.slice(0, 140), {
+          x: obj.x + 6,
+          y: pageH - obj.y - 14,
+          size: 9.5,
+          font,
+          maxWidth: Math.max(20, obj.w - 12),
+          lineHeight: 12,
+          color: hexToPdfRgb('#141414')
+        });
+      } else if ((obj.type === 'image' || obj.type === 'signature') && obj.dataUrl) {
+        const embedded = await getEmbeddedImage(obj.dataUrl);
+        outPage.drawImage(embedded, {
+          x: obj.x,
+          y: pageH - obj.y - obj.h,
+          width: obj.w,
+          height: obj.h,
+          opacity
+        });
+      } else if (obj.type === 'stamp') {
+        const color = hexToPdfRgb(obj.color || '#141414');
+        const cx = obj.x + obj.w / 2;
+        const cy = pageH - (obj.y + obj.h / 2);
+        const s = Math.min(obj.w, obj.h) * 0.38;
+        if (obj.stampKind === 'check') {
+          outPage.drawLine({ start: { x: cx - s, y: cy }, end: { x: cx - s * 0.25, y: cy - s * 0.75 }, thickness: 2.5, color });
+          outPage.drawLine({ start: { x: cx - s * 0.25, y: cy - s * 0.75 }, end: { x: cx + s, y: cy + s * 0.85 }, thickness: 2.5, color });
+        } else if (obj.stampKind === 'cross') {
+          outPage.drawLine({ start: { x: cx - s, y: cy - s }, end: { x: cx + s, y: cy + s }, thickness: 2.5, color });
+          outPage.drawLine({ start: { x: cx - s, y: cy + s }, end: { x: cx + s, y: cy - s }, thickness: 2.5, color });
+        } else {
+          outPage.drawCircle({ x: cx, y: cy, size: s * 0.75, color });
+        }
+      } else if (obj.type === 'form_text') {
+        const fieldName = `${(obj.fieldName || 'field').replace(/[^a-zA-Z0-9_]/g, '_')}_${formFieldCounter++}`;
+        const tf = form.createTextField(fieldName);
+        if (obj.multiline) tf.enableMultiline();
+        if (obj.value) tf.setText(toWinAnsiSafe(obj.value));
+        tf.addToPage(outPage, {
+          x: obj.x,
+          y: pageH - obj.y - obj.h,
+          width: obj.w,
+          height: obj.h,
+          borderWidth: 1,
+          borderColor: hexToPdfRgb('#0284C7'),
+          backgroundColor: hexToPdfRgb('#F0F9FF')
+        });
+      } else if (obj.type === 'form_checkbox') {
+        const fieldName = `${(obj.fieldName || 'checkbox').replace(/[^a-zA-Z0-9_]/g, '_')}_${formFieldCounter++}`;
+        const cb = form.createCheckBox(fieldName);
+        cb.addToPage(outPage, {
+          x: obj.x,
+          y: pageH - obj.y - obj.h,
+          width: obj.w,
+          height: obj.h,
+          borderWidth: 1.2,
+          borderColor: hexToPdfRgb('#141414'),
+          backgroundColor: hexToPdfRgb('#FFFFFF')
+        });
+        if (obj.checked) cb.check();
+      } else if (obj.type === 'link') {
+        const rect = [obj.x, pageH - obj.y - obj.h, obj.x + obj.w, pageH - obj.y];
+        addLinkAnnotation(outDoc, outPage, rect, obj, outPages);
+      }
+    }
+  }
+
+  return await outDoc.save();
+}
+
+// =========================================================
+// TOOLKIT OPERATIONS (MERGE / SPLIT / IMG->PDF / WATERMARK)
+// =========================================================
+
+export async function mergePdfBuffers(buffers) {
+  const merged = await PDFLib.PDFDocument.create();
+  for (const buf of buffers) {
+    const src = await PDFLib.PDFDocument.load(buf, { ignoreEncryption: true });
+    const indices = src.getPageIndices();
+    const copied = await merged.copyPages(src, indices);
+    copied.forEach((p) => merged.addPage(p));
+  }
+  return await merged.save();
+}
+
+export function parsePageRanges(rangeStr, totalPages) {
+  const result = [];
+  const parts = String(rangeStr || '').split(',').map((s) => s.trim()).filter(Boolean);
+  for (const part of parts) {
+    const m = part.match(/^(\d+)\s*-\s*(\d+)$/);
+    if (m) {
+      let a = Math.max(1, Math.min(totalPages, Number(m[1])));
+      let b = Math.max(1, Math.min(totalPages, Number(m[2])));
+      const step = a <= b ? 1 : -1;
+      for (let i = a; step > 0 ? i <= b : i >= b; i += step) {
+        result.push(i - 1);
+      }
+    } else if (/^\d+$/.test(part)) {
+      const n = Number(part);
+      if (n >= 1 && n <= totalPages) result.push(n - 1);
+    }
+  }
+  return result;
+}
+
+export async function extractPdfPages(sourceBytes, zeroBasedIndices) {
+  const src = await PDFLib.PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+  const out = await PDFLib.PDFDocument.create();
+  const valid = zeroBasedIndices.filter((i) => i >= 0 && i < src.getPageCount());
+  if (!valid.length) throw new Error('No valid pages selected for extraction.');
+  const copied = await out.copyPages(src, valid);
+  copied.forEach((p) => out.addPage(p));
+  return await out.save();
+}
+
+export async function imagesToPdfBytes(imageItems, pageSize = 'A4', margin = 24) {
+  const doc = await PDFLib.PDFDocument.create();
+  const m = Math.max(0, Number(margin) || 0);
+
+  for (const item of imageItems) {
+    let embedded;
+    if (item.dataUrl.startsWith('data:image/jpeg') || item.dataUrl.startsWith('data:image/jpg')) {
+      embedded = await doc.embedJpg(await dataUrlToBytes(item.dataUrl));
+    } else if (item.dataUrl.startsWith('data:image/png')) {
+      embedded = await doc.embedPng(await dataUrlToBytes(item.dataUrl));
+    } else {
+      embedded = await doc.embedPng(await normalizeImageToPngBytes(item.dataUrl));
+    }
+
+    const iw = embedded.width;
+    const ih = embedded.height;
+
+    if (pageSize === 'FIT') {
+      const page = doc.addPage([iw + m * 2, ih + m * 2]);
+      page.drawImage(embedded, { x: m, y: m, width: iw, height: ih });
+    } else {
+      const [pw, ph] = pageSize === 'LETTER' ? [612, 792] : [595.28, 841.89];
+      const page = doc.addPage([pw, ph]);
+      const availW = pw - m * 2;
+      const availH = ph - m * 2;
+      const ratio = Math.min(availW / iw, availH / ih, 1);
+      const dw = iw * ratio;
+      const dh = ih * ratio;
+      page.drawImage(embedded, {
+        x: (pw - dw) / 2,
+        y: (ph - dh) / 2,
+        width: dw,
+        height: dh
+      });
+    }
+  }
+
+  return await doc.save();
+}
+
+export async function applyWatermarkAndPageNumbers(sourceBytes, {
+  watermarkText = '',
+  opacity = 0.2,
+  color = '#FF6B57',
+  pageNumPos = 'bottom-center'
+}) {
+  const doc = await PDFLib.PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+  const fontBold = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+  const fontReg = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+  const pages = doc.getPages();
+  const total = pages.length;
+  const safeWm = toWinAnsiSafe(watermarkText).trim();
+  const wmColor = hexToPdfRgb(color);
+  const wmOpacity = Math.max(0.05, Math.min(0.85, Number(opacity) || 0.2));
+
+  pages.forEach((page, i) => {
+    const { width, height } = page.getSize();
+
+    if (safeWm) {
+      const size = Math.max(28, Math.min(64, Math.round(width / Math.max(8, safeWm.length * 0.72))));
+      const textW = fontBold.widthOfTextAtSize(safeWm, size);
+      page.drawText(safeWm, {
+        x: (width - textW * 0.72) / 2,
+        y: height * 0.42,
+        size,
+        font: fontBold,
+        color: wmColor,
+        opacity: wmOpacity,
+        rotate: PDFLib.degrees(38)
+      });
+    }
+
+    if (pageNumPos && pageNumPos !== 'none') {
+      const label = pageNumPos === 'bottom-right'
+        ? `${i + 1} / ${total}`
+        : pageNumPos === 'top-right'
+          ? `Page ${i + 1}`
+          : `Page ${i + 1} of ${total}`;
+      const size = 10;
+      const lw = fontReg.widthOfTextAtSize(label, size);
+      let x = (width - lw) / 2;
+      let y = 20;
+      if (pageNumPos === 'bottom-right') { x = width - lw - 28; y = 20; }
+      if (pageNumPos === 'top-right') { x = width - lw - 28; y = height - 28; }
+      page.drawText(label, { x, y, size, font: fontReg, color: PDFLib.rgb(0.25, 0.25, 0.28) });
+    }
+  });
+
+  return await doc.save();
+}
+
+export function triggerBlobDownload(bytes, filename, mime = 'application/pdf') {
+  const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename || 'document.pdf';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
