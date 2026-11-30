@@ -5,6 +5,9 @@ import {
   extractPdfPages,
   imagesToPdfBytes,
   applyWatermarkAndPageNumbers,
+  readPdfMetadata,
+  updatePdfMetadata,
+  compressPdfBytes,
   triggerBlobDownload,
   formatBytes,
   validatePdfBytes,
@@ -19,6 +22,8 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
   let pdf2ImgSource = null; // { name, bytes }
   const img2PdfItems = []; // { name, dataUrl, size }
   let wmSource = null; // { name, bytes, pageCount }
+  let compressSource = null; // { name, bytes, pageCount }
+  let metaSource = null; // { name, bytes }
 
   const $ = (id) => document.getElementById(id);
 
@@ -32,9 +37,11 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
       const map = {
         merge: 'kitPaneMerge',
         split: 'kitPaneSplit',
+        compress: 'kitPaneCompress',
         pdf2img: 'kitPanePdf2img',
         img2pdf: 'kitPaneImg2pdf',
-        watermark: 'kitPaneWatermark'
+        watermark: 'kitPaneWatermark',
+        meta: 'kitPaneMeta'
       };
       $(map[target])?.classList.remove('hidden');
     });
@@ -447,6 +454,173 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
       const base = (wmSource?.name || 'document.pdf').replace(/\.pdf$/i, '');
       await openPdfInEditor(out, `${base}-watermarked.pdf`);
       showToast('Stamped PDF opened in Editor!', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // =====================================
+  // 5B. COMPRESS PDF
+  // =====================================
+  function updateCompressInfo() {
+    $('compressSourceInfo').textContent = compressSource
+      ? `Loaded: ${compressSource.name} (${compressSource.pageCount} pages · ${formatBytes(compressSource.bytes.length)})`
+      : 'Select a PDF or use the currently open Editor PDF.';
+  }
+
+  $('btnChooseCompressFile').addEventListener('click', () => $('inpCompressFile').click());
+  $('inpCompressFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const pageCount = await inspectPdfBytes(bytes);
+      compressSource = { name: file.name, bytes, pageCount };
+      $('compressResultBanner').classList.add('hidden');
+      updateCompressInfo();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    e.target.value = '';
+  });
+
+  $('btnCompressUseActive').addEventListener('click', async () => {
+    const bytes = await getActivePdfBytes();
+    if (!bytes) return showToast('Open a PDF in the Editor first.', 'error');
+    const pageCount = await inspectPdfBytes(bytes);
+    compressSource = { name: getActiveFilename(), bytes, pageCount };
+    $('compressResultBanner').classList.add('hidden');
+    updateCompressInfo();
+    showToast('Loaded active Editor PDF into Compress tool.', 'success');
+  });
+
+  async function runCompress() {
+    if (!compressSource) {
+      const active = await getActivePdfBytes();
+      if (!active) throw new Error('Choose a PDF first.');
+      compressSource = { name: getActiveFilename(), bytes: active, pageCount: await inspectPdfBytes(active) };
+      updateCompressInfo();
+    }
+    const preset = $('selCompressPreset').value;
+    const cfg = preset === 'small'
+      ? { scale: 1.0, quality: 0.6 }
+      : preset === 'high'
+        ? { scale: 1.9, quality: 0.85 }
+        : { scale: 1.4, quality: 0.74 };
+
+    const banner = $('compressResultBanner');
+    banner.classList.remove('hidden');
+    banner.textContent = 'Compressing pages locally...';
+
+    const out = await compressPdfBytes(compressSource.bytes, {
+      ...cfg,
+      onProgress: (cur, total) => {
+        banner.textContent = `Compressing page ${cur} of ${total} locally...`;
+      }
+    });
+
+    const origSize = compressSource.bytes.length;
+    const newSize = out.length;
+    const deltaPct = Math.round(((origSize - newSize) / Math.max(1, origSize)) * 100);
+    const summary = deltaPct > 0
+      ? `Compressed: ${formatBytes(origSize)} → ${formatBytes(newSize)} (${deltaPct}% smaller)`
+      : `Flattened & re-encoded: ${formatBytes(origSize)} → ${formatBytes(newSize)} (original was already compact)`;
+    banner.textContent = summary;
+    return out;
+  }
+
+  $('btnRunCompressDownload').addEventListener('click', async () => {
+    try {
+      const out = await runCompress();
+      const base = (compressSource?.name || 'document.pdf').replace(/\.pdf$/i, '');
+      triggerBlobDownload(out, `${base}-compressed.pdf`);
+      showToast('Compressed PDF downloaded!', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('btnRunCompressEditor').addEventListener('click', async () => {
+    try {
+      const out = await runCompress();
+      const base = (compressSource?.name || 'document.pdf').replace(/\.pdf$/i, '');
+      await openPdfInEditor(out, `${base}-compressed.pdf`);
+      showToast('Compressed PDF opened in Editor!', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  // =====================================
+  // 5C. METADATA & PRIVACY SCRUBBER
+  // =====================================
+  async function loadMetaFromBytes(bytes, name) {
+    const info = await readPdfMetadata(bytes);
+    metaSource = { name, bytes };
+    $('inpMetaTitle').value = info.title;
+    $('inpMetaAuthor').value = info.author;
+    $('inpMetaSubject').value = info.subject;
+    $('metaSourceInfo').textContent = `Loaded: ${name} (${info.pageCount} pg) · Creator: "${info.creator || 'none'}" · Producer: "${info.producer || 'none'}"`;
+  }
+
+  $('btnChooseMetaFile').addEventListener('click', () => $('inpMetaFile').click());
+  $('inpMetaFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await loadMetaFromBytes(bytes, file.name);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    e.target.value = '';
+  });
+
+  $('btnMetaUseActive').addEventListener('click', async () => {
+    const bytes = await getActivePdfBytes();
+    if (!bytes) return showToast('Open a PDF in the Editor first.', 'error');
+    try {
+      await loadMetaFromBytes(bytes, getActiveFilename());
+      showToast('Loaded active PDF metadata.', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('btnScrubMetaDownload').addEventListener('click', async () => {
+    try {
+      if (!metaSource) {
+        const active = await getActivePdfBytes();
+        if (!active) return showToast('Choose a PDF first.', 'error');
+        await loadMetaFromBytes(active, getActiveFilename());
+      }
+      const clean = await updatePdfMetadata(metaSource.bytes, { stripAll: true });
+      const base = metaSource.name.replace(/\.pdf$/i, '');
+      triggerBlobDownload(clean, `${base}-clean.pdf`);
+      $('inpMetaTitle').value = '';
+      $('inpMetaAuthor').value = '';
+      $('inpMetaSubject').value = '';
+      showToast('All hidden PDF metadata stripped & downloaded!', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('btnSaveMetaDownload').addEventListener('click', async () => {
+    try {
+      if (!metaSource) {
+        const active = await getActivePdfBytes();
+        if (!active) return showToast('Choose a PDF first.', 'error');
+        await loadMetaFromBytes(active, getActiveFilename());
+      }
+      const updated = await updatePdfMetadata(metaSource.bytes, {
+        title: $('inpMetaTitle').value,
+        author: $('inpMetaAuthor').value,
+        subject: $('inpMetaSubject').value
+      });
+      const base = metaSource.name.replace(/\.pdf$/i, '');
+      triggerBlobDownload(updated, `${base}-meta.pdf`);
+      showToast('Updated PDF metadata & downloaded!', 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
