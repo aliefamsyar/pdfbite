@@ -19,6 +19,7 @@ import {
 } from './pdf-engine.js';
 import {
   buildDocxFromPdfPages,
+  analyzePageLayout,
   parseDocxToBlocks,
   convertDocxToPdfBytes
 } from './docx-engine.js';
@@ -641,12 +642,126 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
   });
 
   // =====================================
-  // 5D. PDF -> WORD (.docx)
+  // 5D. PDF -> WORD (.docx) — ILOVEPDF-STYLE
   // =====================================
+  let pdf2WordMode = 'exact';
+
+  document.querySelectorAll('#pdf2WordModeCards .word-mode-card').forEach((card) => {
+    card.addEventListener('click', () => {
+      pdf2WordMode = card.dataset.wordMode || 'exact';
+      document.querySelectorAll('#pdf2WordModeCards .word-mode-card').forEach((c) => {
+        c.classList.toggle('active', c === card);
+      });
+    });
+  });
+
   function updatePdf2WordInfo() {
     $('pdf2WordSourceInfo').textContent = pdf2WordSource
       ? `Loaded: ${pdf2WordSource.name} (${pdf2WordSource.pageCount} page${pdf2WordSource.pageCount === 1 ? '' : 's'} · ${formatBytes(pdf2WordSource.bytes.length)})`
-      : 'Select a PDF or use the currently open Editor PDF to generate a real .docx Word document.';
+      : 'Select a PDF or use the currently open Editor PDF — converts 100% locally with real colors, tables & editable layout.';
+  }
+
+  function renderPdf2WordPreview(pages, mode) {
+    const box = $('pdf2WordPreview');
+    box.textContent = '';
+    box.classList.remove('hidden');
+
+    const kicker = document.createElement('div');
+    kicker.className = 'tiny-kicker';
+    kicker.style.marginBottom = '8px';
+    kicker.textContent = mode === 'exact'
+      ? 'EXACT LAYOUT PREVIEW (EDITABLE TEXTBOXES OVER GRAPHICS)'
+      : mode === 'flowing'
+        ? 'FLOWING WORD DOCUMENT PREVIEW (BANNERS, TABLES & INLINE STYLES)'
+        : 'PAGE SNAPSHOT PREVIEW';
+    box.appendChild(kicker);
+
+    pages.slice(0, 4).forEach((pg) => {
+      const sheet = document.createElement('div');
+      sheet.className = 'word-preview-page';
+
+      const pgTag = document.createElement('div');
+      pgTag.style.cssText = 'font-size:10.5px;font-weight:800;color:var(--muted);margin-bottom:8px;';
+      pgTag.textContent = `Page ${pg.pageNum} · ${Math.round(pg.width)} × ${Math.round(pg.height)} pt · ${(pg.textItems || []).length} editable spans`;
+      sheet.appendChild(pgTag);
+
+      if (mode === 'flowing') {
+        const layout = analyzePageLayout(pg);
+        layout.blocks.forEach((blk) => {
+          if (blk.type === 'banner') {
+            const ban = document.createElement('div');
+            ban.className = 'word-preview-banner';
+            ban.style.background = `#${blk.bgHex || 'FFF7D6'}`;
+            blk.lines.forEach((ln) => {
+              const p = document.createElement('div');
+              p.style.textAlign = ln.align;
+              ln.runs.forEach((r) => {
+                const sp = document.createElement('span');
+                sp.textContent = r.str;
+                sp.style.fontWeight = r.bold ? '700' : '400';
+                sp.style.fontStyle = r.italic ? 'italic' : 'normal';
+                sp.style.color = `#${r.colorHex || '141414'}`;
+                sp.style.fontSize = `${Math.max(10, Math.min(18, r.fontSize))}px`;
+                p.appendChild(sp);
+              });
+              ban.appendChild(p);
+            });
+            sheet.appendChild(ban);
+          } else if (blk.type === 'table') {
+            const tbl = document.createElement('table');
+            tbl.className = `word-preview-tbl${blk.bordered ? ' bordered' : ''}`;
+            blk.rows.forEach((row) => {
+              const tr = document.createElement('tr');
+              row.cells.forEach((cell) => {
+                const td = document.createElement('td');
+                td.style.textAlign = cell.align;
+                if (cell.bgHex) td.style.background = `#${cell.bgHex}`;
+                cell.runs.forEach((r) => {
+                  const sp = document.createElement('span');
+                  sp.textContent = r.str;
+                  sp.style.fontWeight = r.bold ? '700' : '400';
+                  sp.style.fontStyle = r.italic ? 'italic' : 'normal';
+                  sp.style.color = `#${r.colorHex || '141414'}`;
+                  td.appendChild(sp);
+                });
+                tr.appendChild(td);
+              });
+              tbl.appendChild(tr);
+            });
+            sheet.appendChild(tbl);
+          } else if (blk.type === 'paragraph') {
+            const p = document.createElement('div');
+            p.style.margin = '4px 0';
+            p.style.textAlign = blk.align;
+            blk.runs.forEach((r) => {
+              const sp = document.createElement('span');
+              sp.textContent = r.isTab ? '    ' : r.str;
+              sp.style.fontWeight = r.bold ? '700' : '400';
+              sp.style.fontStyle = r.italic ? 'italic' : 'normal';
+              sp.style.color = `#${r.colorHex || '141414'}`;
+              sp.style.fontSize = `${Math.max(10, Math.min(18, r.fontSize))}px`;
+              p.appendChild(sp);
+            });
+            sheet.appendChild(p);
+          } else if (blk.type === 'image') {
+            const badge = document.createElement('div');
+            badge.className = 'pill-sticker bg-cyan-soft';
+            badge.textContent = `🖼️ Embedded image (${Math.round(blk.img.w)}×${Math.round(blk.img.h)} pt)`;
+            sheet.appendChild(badge);
+          }
+        });
+      } else {
+        const info = document.createElement('div');
+        info.style.fontSize = '12.5px';
+        info.style.fontWeight = '700';
+        info.textContent = mode === 'exact'
+          ? `✅ Background graphics preserved cleanly + ${(pg.textItems || []).length} clickable editable Word textboxes anchored at exact PDF coordinates.`
+          : `✅ High-DPI full-page render (${pg.imgPxW}×${pg.imgPxH} px) embedded in Word.`;
+        sheet.appendChild(info);
+      }
+
+      box.appendChild(sheet);
+    });
   }
 
   $('btnChoosePdf2Word').addEventListener('click', () => $('inpPdf2WordFile').click());
@@ -658,6 +773,7 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
       const pageCount = await inspectPdfBytes(bytes);
       pdf2WordSource = { name: file.name, bytes, pageCount };
       $('pdf2WordResultBanner').classList.add('hidden');
+      $('pdf2WordPreview').classList.add('hidden');
       updatePdf2WordInfo();
     } catch (err) {
       showToast(err.message, 'error');
@@ -671,6 +787,7 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
     const pageCount = await inspectPdfBytes(bytes);
     pdf2WordSource = { name: getActiveFilename(), bytes, pageCount };
     $('pdf2WordResultBanner').classList.add('hidden');
+    $('pdf2WordPreview').classList.add('hidden');
     updatePdf2WordInfo();
     showToast('Loaded active Editor PDF into PDF → Word tool.', 'success');
   });
@@ -683,15 +800,15 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
         pdf2WordSource = { name: getActiveFilename(), bytes: active, pageCount: await inspectPdfBytes(active) };
         updatePdf2WordInfo();
       }
-      const mode = $('selPdf2WordMode').value;
+      const mode = pdf2WordMode;
       const banner = $('pdf2WordResultBanner');
       banner.classList.remove('hidden');
-      banner.textContent = 'Extracting PDF pages into Word (.docx)...';
+      banner.textContent = 'Analyzing PDF layout, colors, tables & graphics locally...';
 
       const pages = await extractPdfPagesForDocx(pdf2WordSource.bytes, {
         mode,
         onProgress: (cur, total) => {
-          banner.textContent = `Processing page ${cur} of ${total}...`;
+          banner.textContent = `Reconstructing page ${cur} of ${total} (${mode} mode)...`;
         }
       });
 
@@ -703,8 +820,24 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
         outName,
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       );
-      banner.textContent = `Converted ${pages.length} page(s) → ${outName} (${formatBytes(docxBytes.length)}) · Opens in Word, Google Docs & LibreOffice!`;
-      showToast(`Downloaded ${outName}!`, 'success');
+
+      let extraStats = '';
+      if (mode === 'flowing') {
+        let tblCnt = 0, banCnt = 0;
+        pages.forEach((pg) => {
+          const lay = analyzePageLayout(pg);
+          tblCnt += lay.blocks.filter((b) => b.type === 'table').length;
+          banCnt += lay.blocks.filter((b) => b.type === 'banner').length;
+        });
+        extraStats = ` · ${banCnt} shaded box(es), ${tblCnt} table(s)`;
+      } else if (mode === 'exact') {
+        const totalSpans = pages.reduce((s, pg) => s + (pg.textItems?.length || 0), 0);
+        extraStats = ` · ${totalSpans} editable Word textboxes + exact graphics`;
+      }
+
+      banner.textContent = `Ready! ${pages.length} page(s) → ${outName} (${formatBytes(docxBytes.length)})${extraStats}`;
+      renderPdf2WordPreview(pages, mode);
+      showToast(`Converted & downloaded ${outName}!`, 'success');
     } catch (err) {
       showToast(`PDF → Word error: ${err.message}`, 'error');
     }

@@ -96,56 +96,79 @@ test('project has zero npm dependencies and self-contained public/vendor folder'
   assert.ok(!fs.existsSync(path.join(ROOT, 'node_modules')), 'node_modules should not be required');
 });
 
-test('DOCX engine builds valid OOXML .docx archives and reads both STORE and DEFLATE ZIPs', async () => {
+test('DOCX engine builds iLovePDF-grade Flowing (tables+banners+colors) and Exact (editable textboxes) .docx + reads DEFLATE ZIPs', async () => {
   const docxMod = await import(pathToFileURL(path.join(ROOT, 'public', 'docx-engine.js')).href);
-  const { buildDocxFromPdfPages, readZip } = docxMod;
+  const { buildDocxFromPdfPages, analyzePageLayout, readZip } = docxMod;
 
   const samplePages = [
     {
       pageNum: 1,
-      width: 595,
-      height: 842,
+      width: 595.28,
+      height: 841.89,
+      bgImageJpegBytes: new Uint8Array([0xFF, 0xD8, 0xFF, 0xD9]),
       textItems: [
-        { str: 'ANNUAL REPORT 2026', x: 50, y: 60, w: 220, h: 24, fontSize: 20, fontName: 'Helvetica-Bold' },
-        { str: 'Revenue grew 42% locally with zero cloud uploads.', x: 50, y: 110, w: 300, h: 14, fontSize: 11, fontName: 'Helvetica' }
+        // Colored yellow header banner
+        { str: 'PDFBITE SERVICE INVOICE', x: 54, y: 52, w: 280, h: 20, fontSize: 17, fontName: 'Helvetica-Bold', bold: true, colorHex: '141414', bgHex: 'FFD84D' },
+        // 4-column invoice table (header shaded lilac + 2 rows)
+        { str: 'Item Description', x: 52, y: 260, w: 120, h: 13, fontSize: 10.5, bold: true, colorHex: '141414', bgHex: 'F3EEFF' },
+        { str: 'Qty', x: 360, y: 260, w: 25, h: 13, fontSize: 10.5, bold: true, colorHex: '141414', bgHex: 'F3EEFF' },
+        { str: 'Price', x: 420, y: 260, w: 45, h: 13, fontSize: 10.5, bold: true, colorHex: '141414', bgHex: 'F3EEFF' },
+        { str: 'Total', x: 495, y: 260, w: 45, h: 13, fontSize: 10.5, bold: true, colorHex: '141414', bgHex: 'F3EEFF' },
+
+        { str: 'Local PDF Engine', x: 52, y: 286, w: 130, h: 13, fontSize: 10.5, bold: false, colorHex: '141414' },
+        { str: '1', x: 365, y: 286, w: 10, h: 13, fontSize: 10.5, bold: false, colorHex: '141414' },
+        { str: 'RM 1,200.00', x: 415, y: 286, w: 60, h: 13, fontSize: 10.5, bold: false, colorHex: '141414' },
+        { str: 'RM 1,200.00', x: 492, y: 286, w: 60, h: 13, fontSize: 10.5, bold: false, colorHex: '141414' },
+
+        // Right-aligned total in red
+        { str: 'Grand Total: RM 1,200.00', x: 385, y: 340, w: 165, h: 16, fontSize: 13, bold: true, colorHex: 'D9402E' }
       ]
     },
     {
       pageNum: 2,
-      width: 595,
-      height: 842,
+      width: 595.28,
+      height: 841.89,
+      bgImageJpegBytes: new Uint8Array([0xFF, 0xD8, 0xFF, 0xD9]),
       textItems: [
-        { str: 'Page Two Summary', x: 50, y: 70, w: 180, h: 18, fontSize: 15, fontName: 'Helvetica-Bold' }
+        { str: 'Page Two Summary', x: 50, y: 70, w: 180, h: 18, fontSize: 15, bold: true, colorHex: '141414' }
       ]
     }
   ];
 
-  const docxBytes = buildDocxFromPdfPages(samplePages, 'editable');
-  assert.ok(docxBytes instanceof Uint8Array && docxBytes.length > 500);
-  // PK\x03\x04 ZIP magic header
-  assert.equal(docxBytes[0], 0x50);
-  assert.equal(docxBytes[1], 0x4B);
+  // 1. Test Flowing Mode (Smart Banners + Multi-Column Tables + Colors)
+  const layout1 = analyzePageLayout(samplePages[0]);
+  assert.ok(layout1.blocks.some((b) => b.type === 'banner' && b.bgHex === 'FFD84D'), 'Expected yellow banner block');
+  assert.ok(layout1.blocks.some((b) => b.type === 'table' && b.bordered && b.colWidthsPt.length === 4), 'Expected 4-col bordered invoice table');
 
-  const entries = await readZip(docxBytes);
-  assert.ok(entries.has('[Content_Types].xml'));
-  assert.ok(entries.has('_rels/.rels'));
-  assert.ok(entries.has('word/styles.xml'));
-  assert.ok(entries.has('word/document.xml'));
+  const flowingDocx = buildDocxFromPdfPages(samplePages, 'flowing');
+  assert.equal(flowingDocx[0], 0x50);
+  assert.equal(flowingDocx[1], 0x4B);
+  const flowEntries = await readZip(flowingDocx);
+  const flowXml = Buffer.from(flowEntries.get('word/document.xml')).toString('utf8');
+  assert.ok(flowXml.includes('w:fill="FFD84D"'), 'Banner shading missing');
+  assert.ok(flowXml.includes('<w:tbl>'), 'Word table missing');
+  assert.ok(flowXml.includes('w:val="D9402E"'), 'Text ink color missing');
+  assert.ok(flowXml.includes('<w:br w:type="page"/>'), 'Page break missing');
 
-  const docXml = Buffer.from(entries.get('word/document.xml')).toString('utf8');
-  assert.ok(docXml.includes('ANNUAL REPORT 2026'));
-  assert.ok(docXml.includes('Heading1'));
-  assert.ok(docXml.includes('<w:br w:type="page"/>'));
-  assert.ok(docXml.includes('Page Two Summary'));
+  // 2. Test Exact Editable Textboxes Mode (iLovePDF-style)
+  const exactDocx = buildDocxFromPdfPages(samplePages, 'exact');
+  const exactEntries = await readZip(exactDocx);
+  assert.ok(exactEntries.has('word/media/bg_page1.jpeg'), 'Background image missing in exact mode');
+  const exactXml = Buffer.from(exactEntries.get('word/document.xml')).toString('utf8');
+  assert.ok(exactXml.includes('behindDoc="1"'), 'Behind-doc background anchor missing');
+  assert.ok(exactXml.includes('<wps:wsp'), 'DrawingML editable textbox missing');
+  assert.ok(exactXml.includes('<v:textbox'), 'VML fallback textbox for LibreOffice missing');
+  assert.ok(exactXml.includes('PDFBITE SERVICE INVOICE'));
+  assert.ok(exactXml.includes('w:val="D9402E"'));
 
-  // Test reading a DEFLATE-compressed ZIP entry (like Microsoft Word writes)
+  // 3. Test reading a DEFLATE-compressed ZIP entry (like Microsoft Word writes)
   const payload = Buffer.from('<w:document><w:body><w:p><w:r><w:t>Compressed Word Text</w:t></w:r></w:p></w:body></w:document>', 'utf8');
   const deflated = zlib.deflateRawSync(payload);
   const nameBuf = Buffer.from('word/document.xml', 'utf8');
   const lh = Buffer.alloc(30 + nameBuf.length);
   lh.writeUInt32LE(0x04034B50, 0);
   lh.writeUInt16LE(20, 4);
-  lh.writeUInt16LE(8, 8); // DEFLATE
+  lh.writeUInt16LE(8, 8);
   lh.writeUInt32LE(deflated.length, 18);
   lh.writeUInt32LE(payload.length, 22);
   lh.writeUInt16LE(nameBuf.length, 26);
@@ -155,7 +178,7 @@ test('DOCX engine builds valid OOXML .docx archives and reads both STORE and DEF
   cd.writeUInt32LE(0x02014B50, 0);
   cd.writeUInt16LE(20, 4);
   cd.writeUInt16LE(20, 6);
-  cd.writeUInt16LE(8, 10); // DEFLATE
+  cd.writeUInt16LE(8, 10);
   cd.writeUInt32LE(deflated.length, 20);
   cd.writeUInt32LE(payload.length, 24);
   cd.writeUInt16LE(nameBuf.length, 28);

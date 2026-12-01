@@ -585,7 +585,7 @@
     <section class="kit-pane pop-box bg-white hidden" id="kitPanePdf2word">
       <div class="box-head">
         <div>
-          <span class="tiny-kicker">100% LOCAL OOXML (.DOCX) BUILDER</span>
+          <span class="tiny-kicker">ILOVEPDF-STYLE LOCAL OOXML (.DOCX) ENGINE</span>
           <h3>📝 Convert PDF to Word (.docx)</h3>
         </div>
         <div class="hero-btn-row">
@@ -594,20 +594,28 @@
           <button type="button" class="pop-btn pop-btn-lilac" id="btnPdf2WordUseActive">Use Open Editor PDF</button>
         </div>
       </div>
-      <div id="pdf2WordSourceInfo" class="kit-info-strip">Select a PDF or use the currently open Editor PDF to generate a real .docx Word document.</div>
-      <div class="kit-form-row">
-        <label class="kit-field">
-          <span>Conversion Mode</span>
-          <select id="selPdf2WordMode" class="pop-select">
-            <option value="editable" selected>Editable Text &amp; Headings (Best for editing in Word / Docs)</option>
-            <option value="visual">Exact Visual Layout (Embeds crisp page renders for scanned PDFs)</option>
-          </select>
-        </label>
-        <div class="hero-btn-row" style="align-self:flex-end;">
-          <button type="button" class="pop-btn pop-btn-black" id="btnRunPdf2Word">⬇ Convert &amp; Download .docx</button>
-        </div>
+      <div id="pdf2WordSourceInfo" class="kit-info-strip">Select a PDF or use the currently open Editor PDF — converts 100% locally with real colors, tables &amp; editable layout.</div>
+
+      <div class="word-mode-grid" id="pdf2WordModeCards" role="radiogroup" aria-label="PDF to Word Conversion Mode">
+        <button type="button" class="word-mode-card active" data-word-mode="exact">
+          <div class="wm-head"><span>🎯 Exact Layout (Editable)</span><span class="pill-sticker bg-yellow">RECOMMENDED</span></div>
+          <small>Like iLovePDF: keeps 100% original banners, lines, tables &amp; graphics intact while placing real editable Word textboxes at exact positions.</small>
+        </button>
+        <button type="button" class="word-mode-card" data-word-mode="flowing">
+          <div class="wm-head"><span>✨ Flowing Document</span><span class="pill-sticker bg-mint-soft">TABLES + REFLOW</span></div>
+          <small>Reconstructs native Word tables, shaded banners, headings, inline bold/colors, alignment &amp; embedded images for heavy text rewriting.</small>
+        </button>
+        <button type="button" class="word-mode-card" data-word-mode="visual">
+          <div class="wm-head"><span>🖼️ Page Images</span><span class="pill-sticker bg-lilac-soft">SCANNED PDFS</span></div>
+          <small>Embeds crisp high-DPI page renders inside Word for scanned documents or locked graphic flyers.</small>
+        </button>
+      </div>
+
+      <div class="hero-btn-row" style="margin-top:14px;">
+        <button type="button" class="pop-btn pop-btn-black btn-lg" id="btnRunPdf2Word">⚡ Convert to Word (.docx) &amp; Download</button>
       </div>
       <div id="pdf2WordResultBanner" class="kit-info-strip bg-mint-soft hidden" style="margin-top:14px;"></div>
+      <div id="pdf2WordPreview" class="word-preview-box hidden"></div>
     </section>
 
     <!-- WORD (.docx) TO PDF PANE -->
