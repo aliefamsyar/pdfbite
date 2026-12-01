@@ -10,7 +10,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Dancing+Script:wght@700&family=Pacifico&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Dancing+Script:wght@400;700&family=Inter:ital,wght@0,400;0,700;1,400;1,700&family=JetBrains+Mono:ital,wght@0,400;0,700;1,400;1,700&family=Lora:ital,wght@0,400;0,700;1,400;1,700&family=Merriweather:ital,wght@0,400;0,700;1,400;1,700&family=Montserrat:ital,wght@0,400;0,700;1,400;1,700&family=Oswald:wght@400;700&family=Pacifico&family=Playfair+Display:ital,wght@0,400;0,700;1,400;1,700&family=Plus+Jakarta+Sans:ital,wght@0,500;0,600;0,700;0,800;1,500;1,700&family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -107,7 +107,7 @@
           <span class="tiny-kicker">ALL SEJDA EDITOR TOOLS BUILT IN</span>
           <h2>Pick a tool or drop any PDF to begin</h2>
         </div>
-        <span class="pill-sticker bg-yellow">10 Core Tools + 5 Toolkit Utilities</span>
+        <span class="pill-sticker bg-yellow">11 Editor Tools + 9 Toolkit Utilities</span>
       </div>
 
       <section class="tool-showcase-grid">
@@ -172,6 +172,22 @@
           <div class="dish-body">
             <h3>Find &amp; Replace</h3>
             <p>Search text across every page and swap words or dates in one click across the PDF.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-kit="pdf2word" type="button">
+          <div class="dish-art art-cyan"><span>📝</span><span class="prep-sticker">.DOCX</span></div>
+          <div class="dish-body">
+            <h3>PDF → Word (.docx)</h3>
+            <p>Convert any PDF into an editable Microsoft Word document 100% locally in your browser.</p>
+          </div>
+        </button>
+
+        <button class="dish-card tool-card-btn" data-launch-kit="word2pdf" type="button">
+          <div class="dish-art art-violet"><span>📘</span><span class="prep-sticker">LOCAL</span></div>
+          <div class="dish-body">
+            <h3>Word (.docx) → PDF</h3>
+            <p>Turn Word documents with headings, tables &amp; images into clean PDFs and edit immediately.</p>
           </div>
         </button>
       </section>
@@ -336,6 +352,8 @@
     <div class="kds-subtabs" id="toolkitTabs">
       <button class="kds-subtab active" data-kit-tab="merge" type="button">📎 Merge PDFs</button>
       <button class="kds-subtab" data-kit-tab="split" type="button">✂️ Split / Extract</button>
+      <button class="kds-subtab" data-kit-tab="pdf2word" type="button">📝 PDF → Word</button>
+      <button class="kds-subtab" data-kit-tab="word2pdf" type="button">📘 Word → PDF</button>
       <button class="kds-subtab" data-kit-tab="compress" type="button">🗜️ Compress PDF</button>
       <button class="kds-subtab" data-kit-tab="pdf2img" type="button">🖼️ PDF → Images</button>
       <button class="kds-subtab" data-kit-tab="img2pdf" type="button">📄 Images → PDF</button>
@@ -561,6 +579,68 @@
         <button type="button" class="pop-btn pop-btn-coral" id="btnScrubMetaDownload">🧼 Strip All Metadata &amp; Download</button>
         <button type="button" class="pop-btn pop-btn-black" id="btnSaveMetaDownload">💾 Save Metadata &amp; Download</button>
       </div>
+    </section>
+
+    <!-- PDF TO WORD (.docx) PANE -->
+    <section class="kit-pane pop-box bg-white hidden" id="kitPanePdf2word">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">100% LOCAL OOXML (.DOCX) BUILDER</span>
+          <h3>📝 Convert PDF to Word (.docx)</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpPdf2WordFile" accept="application/pdf,.pdf" class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnChoosePdf2Word">📂 Choose PDF</button>
+          <button type="button" class="pop-btn pop-btn-lilac" id="btnPdf2WordUseActive">Use Open Editor PDF</button>
+        </div>
+      </div>
+      <div id="pdf2WordSourceInfo" class="kit-info-strip">Select a PDF or use the currently open Editor PDF to generate a real .docx Word document.</div>
+      <div class="kit-form-row">
+        <label class="kit-field">
+          <span>Conversion Mode</span>
+          <select id="selPdf2WordMode" class="pop-select">
+            <option value="editable" selected>Editable Text &amp; Headings (Best for editing in Word / Docs)</option>
+            <option value="visual">Exact Visual Layout (Embeds crisp page renders for scanned PDFs)</option>
+          </select>
+        </label>
+        <div class="hero-btn-row" style="align-self:flex-end;">
+          <button type="button" class="pop-btn pop-btn-black" id="btnRunPdf2Word">⬇ Convert &amp; Download .docx</button>
+        </div>
+      </div>
+      <div id="pdf2WordResultBanner" class="kit-info-strip bg-mint-soft hidden" style="margin-top:14px;"></div>
+    </section>
+
+    <!-- WORD (.docx) TO PDF PANE -->
+    <section class="kit-pane pop-box bg-white hidden" id="kitPaneWord2pdf">
+      <div class="box-head">
+        <div>
+          <span class="tiny-kicker">100% LOCAL .DOCX PARSER &amp; PDF COMPILER</span>
+          <h3>📘 Convert Word (.docx) to PDF</h3>
+        </div>
+        <div class="hero-btn-row">
+          <input type="file" id="inpWord2PdfFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden" />
+          <button type="button" class="pop-btn pop-btn-yellow" id="btnChooseWord2Pdf">📂 Choose .docx File</button>
+        </div>
+      </div>
+      <div id="word2PdfSourceInfo" class="kit-info-strip">Select a Microsoft Word (.docx) file — headings, paragraphs, bold/italic, lists, tables, and embedded PNG/JPG images convert locally.</div>
+      <div class="kit-form-row">
+        <label class="kit-field">
+          <span>Output Page Size</span>
+          <select id="selWordPageSize" class="pop-select">
+            <option value="A4" selected>A4 Portrait</option>
+            <option value="LETTER">US Letter</option>
+          </select>
+        </label>
+        <label class="kit-field">
+          <span>Page Margin (pt)</span>
+          <input type="number" id="inpWordMargin" value="52" min="24" max="96" class="pop-input-num" />
+        </label>
+        <div class="hero-btn-row" style="align-self:flex-end;">
+          <button type="button" class="pop-btn pop-btn-mint" id="btnWord2PdfEditor" disabled>✏️ Convert &amp; Edit PDF</button>
+          <button type="button" class="pop-btn pop-btn-black" id="btnWord2PdfDownload" disabled>⬇ Convert &amp; Download PDF</button>
+        </div>
+      </div>
+      <div id="word2PdfPreview" class="word-preview-box hidden"></div>
     </section>
   </main>
 

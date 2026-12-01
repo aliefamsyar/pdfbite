@@ -1,10 +1,11 @@
-const CACHE_NAME = 'pdfbite-static-v4';
+const CACHE_NAME = 'pdfbite-static-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './pdf-engine.js',
+  './docx-engine.js',
   './toolkit.js',
   './icon.svg',
   './manifest.json',
