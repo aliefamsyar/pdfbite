@@ -8,12 +8,20 @@ import {
   readPdfMetadata,
   updatePdfMetadata,
   compressPdfBytes,
+  extractPdfPagesForDocx,
+  toWinAnsiSafe,
+  hexToPdfRgb,
   triggerBlobDownload,
   formatBytes,
   validatePdfBytes,
   validateImageFile,
   isSafeImageDataUrl
 } from './pdf-engine.js';
+import {
+  buildDocxFromPdfPages,
+  parseDocxToBlocks,
+  convertDocxToPdfBytes
+} from './docx-engine.js';
 
 export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFilename, openPdfInEditor }) {
   // Toolkit state
@@ -24,27 +32,33 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
   let wmSource = null; // { name, bytes, pageCount }
   let compressSource = null; // { name, bytes, pageCount }
   let metaSource = null; // { name, bytes }
+  let pdf2WordSource = null; // { name, bytes, pageCount }
+  let word2PdfSource = null; // { name, bytes }
 
   const $ = (id) => document.getElementById(id);
 
+  function activateToolkitTab(target) {
+    document.querySelectorAll('#toolkitTabs .kds-subtab').forEach((b) => {
+      b.classList.toggle('active', b.dataset.kitTab === target);
+    });
+    document.querySelectorAll('.kit-pane').forEach((pane) => pane.classList.add('hidden'));
+    const map = {
+      merge: 'kitPaneMerge',
+      split: 'kitPaneSplit',
+      pdf2word: 'kitPanePdf2word',
+      word2pdf: 'kitPaneWord2pdf',
+      compress: 'kitPaneCompress',
+      pdf2img: 'kitPanePdf2img',
+      img2pdf: 'kitPaneImg2pdf',
+      watermark: 'kitPaneWatermark',
+      meta: 'kitPaneMeta'
+    };
+    $(map[target])?.classList.remove('hidden');
+  }
+
   // Sub-tabs switching inside Toolkit
   document.querySelectorAll('#toolkitTabs .kds-subtab').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#toolkitTabs .kds-subtab').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      const target = btn.dataset.kitTab;
-      document.querySelectorAll('.kit-pane').forEach((pane) => pane.classList.add('hidden'));
-      const map = {
-        merge: 'kitPaneMerge',
-        split: 'kitPaneSplit',
-        compress: 'kitPaneCompress',
-        pdf2img: 'kitPanePdf2img',
-        img2pdf: 'kitPaneImg2pdf',
-        watermark: 'kitPaneWatermark',
-        meta: 'kitPaneMeta'
-      };
-      $(map[target])?.classList.remove('hidden');
-    });
+    btn.addEventListener('click', () => activateToolkitTab(btn.dataset.kitTab));
   });
 
   async function inspectPdfBytes(bytes) {
@@ -627,6 +641,175 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
   });
 
   // =====================================
+  // 5D. PDF -> WORD (.docx)
+  // =====================================
+  function updatePdf2WordInfo() {
+    $('pdf2WordSourceInfo').textContent = pdf2WordSource
+      ? `Loaded: ${pdf2WordSource.name} (${pdf2WordSource.pageCount} page${pdf2WordSource.pageCount === 1 ? '' : 's'} · ${formatBytes(pdf2WordSource.bytes.length)})`
+      : 'Select a PDF or use the currently open Editor PDF to generate a real .docx Word document.';
+  }
+
+  $('btnChoosePdf2Word').addEventListener('click', () => $('inpPdf2WordFile').click());
+  $('inpPdf2WordFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const pageCount = await inspectPdfBytes(bytes);
+      pdf2WordSource = { name: file.name, bytes, pageCount };
+      $('pdf2WordResultBanner').classList.add('hidden');
+      updatePdf2WordInfo();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+    e.target.value = '';
+  });
+
+  $('btnPdf2WordUseActive').addEventListener('click', async () => {
+    const bytes = await getActivePdfBytes();
+    if (!bytes) return showToast('Open a PDF in the Editor first.', 'error');
+    const pageCount = await inspectPdfBytes(bytes);
+    pdf2WordSource = { name: getActiveFilename(), bytes, pageCount };
+    $('pdf2WordResultBanner').classList.add('hidden');
+    updatePdf2WordInfo();
+    showToast('Loaded active Editor PDF into PDF → Word tool.', 'success');
+  });
+
+  $('btnRunPdf2Word').addEventListener('click', async () => {
+    try {
+      if (!pdf2WordSource) {
+        const active = await getActivePdfBytes();
+        if (!active) return showToast('Choose a PDF first.', 'error');
+        pdf2WordSource = { name: getActiveFilename(), bytes: active, pageCount: await inspectPdfBytes(active) };
+        updatePdf2WordInfo();
+      }
+      const mode = $('selPdf2WordMode').value;
+      const banner = $('pdf2WordResultBanner');
+      banner.classList.remove('hidden');
+      banner.textContent = 'Extracting PDF pages into Word (.docx)...';
+
+      const pages = await extractPdfPagesForDocx(pdf2WordSource.bytes, {
+        mode,
+        onProgress: (cur, total) => {
+          banner.textContent = `Processing page ${cur} of ${total}...`;
+        }
+      });
+
+      const docxBytes = buildDocxFromPdfPages(pages, mode);
+      const base = pdf2WordSource.name.replace(/\.pdf$/i, '');
+      const outName = `${base}.docx`;
+      triggerBlobDownload(
+        docxBytes,
+        outName,
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      );
+      banner.textContent = `Converted ${pages.length} page(s) → ${outName} (${formatBytes(docxBytes.length)}) · Opens in Word, Google Docs & LibreOffice!`;
+      showToast(`Downloaded ${outName}!`, 'success');
+    } catch (err) {
+      showToast(`PDF → Word error: ${err.message}`, 'error');
+    }
+  });
+
+  // =====================================
+  // 5E. WORD (.docx) -> PDF
+  // =====================================
+  $('btnChooseWord2Pdf').addEventListener('click', () => $('inpWord2PdfFile').click());
+  $('inpWord2PdfFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      if (file.size > 50 * 1024 * 1024) {
+        throw new Error('Word file exceeds 50 MB browser limit.');
+      }
+      if (/\.doc$/i.test(file.name)) {
+        throw new Error('Legacy binary .doc format is not supported locally — save as .docx in Word first.');
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const blocks = await parseDocxToBlocks(bytes);
+      word2PdfSource = { name: file.name, bytes };
+
+      const pCount = blocks.filter((b) => b.type === 'paragraph').length;
+      const tCount = blocks.filter((b) => b.type === 'table').length;
+      const iCount = blocks.filter((b) => b.type === 'image').length;
+      $('word2PdfSourceInfo').textContent = `Loaded: ${file.name} (${formatBytes(bytes.length)}) · Found ${pCount} paragraphs, ${tCount} tables, ${iCount} images`;
+
+      // Safe DOM preview (no innerHTML XSS)
+      const preview = $('word2PdfPreview');
+      preview.textContent = '';
+      preview.classList.remove('hidden');
+      const title = document.createElement('div');
+      title.className = 'tiny-kicker';
+      title.style.marginBottom = '8px';
+      title.textContent = 'DOCUMENT CONTENT PREVIEW';
+      preview.appendChild(title);
+
+      blocks.slice(0, 18).forEach((blk) => {
+        if (blk.type === 'paragraph') {
+          const el = document.createElement(blk.level === 1 ? 'h3' : blk.level === 2 ? 'h4' : 'p');
+          el.style.margin = '4px 0';
+          el.textContent = blk.isList ? `• ${blk.text}` : blk.text;
+          preview.appendChild(el);
+        } else if (blk.type === 'table') {
+          const el = document.createElement('div');
+          el.className = 'pill-sticker bg-lilac-soft';
+          el.style.margin = '6px 0';
+          el.textContent = `📊 Table (${blk.rows.length} rows)`;
+          preview.appendChild(el);
+        } else if (blk.type === 'image') {
+          const el = document.createElement('div');
+          el.className = 'pill-sticker bg-cyan-soft';
+          el.style.margin = '6px 6px 6px 0';
+          el.textContent = `🖼️ Embedded ${blk.ext.toUpperCase()} image`;
+          preview.appendChild(el);
+        }
+      });
+
+      $('btnWord2PdfDownload').disabled = false;
+      $('btnWord2PdfEditor').disabled = false;
+      showToast(`Parsed ${file.name} locally!`, 'success');
+    } catch (err) {
+      word2PdfSource = null;
+      $('btnWord2PdfDownload').disabled = true;
+      $('btnWord2PdfEditor').disabled = true;
+      $('word2PdfPreview').classList.add('hidden');
+      showToast(err.message, 'error');
+    }
+    e.target.value = '';
+  });
+
+  async function runWord2Pdf() {
+    if (!word2PdfSource) throw new Error('Choose a .docx file first.');
+    return await convertDocxToPdfBytes(word2PdfSource.bytes, {
+      pageSize: $('selWordPageSize').value,
+      margin: Number($('inpWordMargin').value) || 52,
+      toWinAnsiSafe,
+      hexToPdfRgb
+    });
+  }
+
+  $('btnWord2PdfDownload').addEventListener('click', async () => {
+    try {
+      const { pdfBytes, pageCount } = await runWord2Pdf();
+      const base = word2PdfSource.name.replace(/\.docx$/i, '');
+      triggerBlobDownload(pdfBytes, `${base}.pdf`);
+      showToast(`Converted Word → ${base}.pdf (${pageCount} page${pageCount === 1 ? '' : 's'})!`, 'success');
+    } catch (err) {
+      showToast(`Word → PDF error: ${err.message}`, 'error');
+    }
+  });
+
+  $('btnWord2PdfEditor').addEventListener('click', async () => {
+    try {
+      const { pdfBytes, pageCount } = await runWord2Pdf();
+      const base = word2PdfSource.name.replace(/\.docx$/i, '');
+      await openPdfInEditor(pdfBytes, `${base}.pdf`);
+      showToast(`Opened converted PDF (${pageCount} pg) in Editor!`, 'success');
+    } catch (err) {
+      showToast(`Word → PDF error: ${err.message}`, 'error');
+    }
+  });
+
+  // =====================================
   // 6. LOCAL VAULT (100% STATIC BROWSER IndexedDB — ZERO BACKEND)
   // =====================================
   const IDB_NAME = 'pdfbite_local_vault_v1';
@@ -778,7 +961,7 @@ export function initToolkitAndVault({ showToast, getActivePdfBytes, getActiveFil
 
   $('btnVaultRefresh').addEventListener('click', refreshVault);
 
-  return { refreshVault, savePdfToVault, wipeVault };
+  return { refreshVault, savePdfToVault, wipeVault, activateToolkitTab };
 }
 
 function readAsDataUrl(file) {

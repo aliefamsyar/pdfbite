@@ -1749,3 +1749,86 @@ input[type="number"]:focus,
   transform: translateY(-2px);
   box-shadow: var(--shadow-lg);
 }
+
+/* =========================================
+   DRAGGABLE TEXT BOXES & TOP GRIP BAR
+   ========================================= */
+.obj-drag-grip {
+  position: absolute;
+  top: -24px;
+  left: -2px;
+  height: 21px;
+  padding: 0 8px;
+  border-radius: 8px 8px 0 0;
+  background: var(--yellow);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  font-size: 10px;
+  font-weight: 800;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  cursor: grab;
+  white-space: nowrap;
+  user-select: none;
+  z-index: 35;
+}
+
+.obj-drag-grip:active {
+  cursor: grabbing;
+  background: var(--mint);
+}
+
+.pdf-obj.selected .obj-drag-grip,
+.pdf-obj:hover .obj-drag-grip {
+  display: inline-flex;
+}
+
+.obj-edit-mini {
+  border: none;
+  background: var(--white);
+  color: var(--ink);
+  border-left: 1.5px solid var(--ink);
+  margin-left: 4px;
+  padding: 0 5px;
+  height: 100%;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  border-radius: 0 6px 0 0;
+}
+
+.obj-edit-mini:hover {
+  background: var(--cyan);
+}
+
+.obj-text-editor.drag-ready {
+  cursor: move;
+  user-select: none;
+}
+
+.obj-text-editor.editing-active {
+  cursor: text;
+  user-select: text;
+  outline: 2px dashed var(--ink);
+  background: rgba(255, 247, 214, 0.55);
+}
+
+.orig-whiteout-ghost {
+  position: absolute;
+  background: #FFFFFF;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.word-preview-box {
+  margin-top: 14px;
+  background: var(--bg);
+  border: var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  max-height: 240px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+}

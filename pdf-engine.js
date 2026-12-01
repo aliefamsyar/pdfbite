@@ -9,6 +9,106 @@ export const MAX_PDF_BYTES = 100 * 1024 * 1024; // 100 MB safety cap
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024; // 25 MB safety cap
 export const ALLOWED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
+export const FONT_CATALOG = [
+  // Standard PDF Vector Fonts
+  { id: 'Helvetica', label: 'Helvetica (PDF Sans)', css: 'Helvetica, Arial, sans-serif', group: 'Standard PDF', isStandard: true },
+  { id: 'Times', label: 'Times New Roman (PDF Serif)', css: '"Times New Roman", Georgia, serif', group: 'Standard PDF', isStandard: true },
+  { id: 'Courier', label: 'Courier New (PDF Mono)', css: '"Courier New", Courier, monospace', group: 'Standard PDF', isStandard: true },
+  // Modern Sans
+  { id: 'Plus Jakarta Sans', label: 'Plus Jakarta Sans', css: '"Plus Jakarta Sans", sans-serif', group: 'Modern Sans', isStandard: false },
+  { id: 'Inter', label: 'Inter', css: '"Inter", sans-serif', group: 'Modern Sans', isStandard: false },
+  { id: 'Space Grotesk', label: 'Space Grotesk', css: '"Space Grotesk", sans-serif', group: 'Modern Sans', isStandard: false },
+  { id: 'Montserrat', label: 'Montserrat', css: '"Montserrat", sans-serif', group: 'Modern Sans', isStandard: false },
+  // Editorial Serif
+  { id: 'Playfair Display', label: 'Playfair Display', css: '"Playfair Display", Georgia, serif', group: 'Editorial Serif', isStandard: false },
+  { id: 'Merriweather', label: 'Merriweather', css: '"Merriweather", Georgia, serif', group: 'Editorial Serif', isStandard: false },
+  { id: 'Lora', label: 'Lora', css: '"Lora", Georgia, serif', group: 'Editorial Serif', isStandard: false },
+  // Display, Mono & Script
+  { id: 'Oswald', label: 'Oswald (Condensed)', css: '"Oswald", sans-serif', group: 'Display & Script', isStandard: false },
+  { id: 'JetBrains Mono', label: 'JetBrains Mono', css: '"JetBrains Mono", monospace', group: 'Display & Script', isStandard: false },
+  { id: 'Caveat', label: 'Caveat (Handwriting)', css: '"Caveat", cursive', group: 'Display & Script', isStandard: false },
+  { id: 'Dancing Script', label: 'Dancing Script (Cursive)', css: '"Dancing Script", cursive', group: 'Display & Script', isStandard: false }
+];
+
+export function getFontMeta(fontFamily) {
+  return FONT_CATALOG.find((f) => f.id === fontFamily) || FONT_CATALOG[0];
+}
+
+export function getFontCss(fontFamily) {
+  return getFontMeta(fontFamily).css;
+}
+
+function renderWebFontTextToPng(obj) {
+  const scale = 4; // Ultra-sharp 288 DPI raster for crisp custom web fonts in PDF
+  const fontSize = Number(obj.fontSize) || 14;
+  const lineHeight = fontSize * 1.24;
+  const fontCss = getFontCss(obj.fontFamily);
+  const fontWeight = obj.bold ? '700' : '400';
+  const fontStyle = obj.italic ? 'italic' : 'normal';
+  const rawLines = String(obj.text || '').split('\n');
+  const align = obj.align || 'left';
+
+  const measureCanvas = document.createElement('canvas');
+  const mCtx = measureCanvas.getContext('2d');
+  mCtx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontCss}`;
+
+  // Wrap lines cleanly if user resized box width explicitly
+  const targetBoxW = Math.max(30, Number(obj.w) || 80);
+  const wrappedLines = [];
+  for (const raw of rawLines) {
+    if (!raw) { wrappedLines.push(''); continue; }
+    if (mCtx.measureText(raw).width + 8 <= targetBoxW || !obj.customWidth) {
+      wrappedLines.push(raw);
+      continue;
+    }
+    const words = raw.split(/\s+/);
+    let cur = words[0] || '';
+    for (let i = 1; i < words.length; i++) {
+      const next = `${cur} ${words[i]}`;
+      if (mCtx.measureText(next).width + 8 <= targetBoxW) {
+        cur = next;
+      } else {
+        wrappedLines.push(cur);
+        cur = words[i];
+      }
+    }
+    wrappedLines.push(cur);
+  }
+
+  const maxLineW = Math.max(...wrappedLines.map((l) => mCtx.measureText(l).width), 10);
+  const ptW = Math.max(targetBoxW, Math.ceil(maxLineW + 10));
+  const ptH = Math.max(Math.ceil(wrappedLines.length * lineHeight + 6), Math.ceil(fontSize * 1.35));
+
+  const c = document.createElement('canvas');
+  c.width = Math.max(4, Math.ceil(ptW * scale));
+  c.height = Math.max(4, Math.ceil(ptH * scale));
+  const ctx = c.getContext('2d');
+  ctx.scale(scale, scale);
+
+  if (obj.bgFill && obj.bgFill !== 'transparent') {
+    ctx.fillStyle = obj.bgFill;
+    ctx.fillRect(0, 0, ptW, ptH);
+  }
+
+  ctx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontCss}`;
+  ctx.fillStyle = obj.color || '#141414';
+  ctx.textBaseline = 'top';
+
+  wrappedLines.forEach((line, idx) => {
+    const lw = ctx.measureText(line).width;
+    let x = 3;
+    if (align === 'center') x = (ptW - lw) / 2;
+    else if (align === 'right') x = ptW - lw - 3;
+    const y = 2 + idx * lineHeight;
+    ctx.fillText(line, x, y);
+    if (obj.underline && line.trim()) {
+      ctx.fillRect(x, y + fontSize * 1.04, lw, Math.max(1, fontSize * 0.07));
+    }
+  });
+
+  return { dataUrl: c.toDataURL('image/png'), ptW, ptH };
+}
+
 export function isSafeImageDataUrl(value) {
   return typeof value === 'string' && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/.test(value);
 }
@@ -557,36 +657,89 @@ export async function compileEditedPdf(sourceBytes, pages, objectsByPage, option
         }
       } else if (obj.type === 'text') {
         const fontSize = Number(obj.fontSize) || 14;
-        const font = await getFont(obj.fontFamily, obj.bold, obj.italic);
-        const lines = toWinAnsiSafe(obj.text || '').split('\n');
+        const fontMeta = getFontMeta(obj.fontFamily);
         const lineHeight = fontSize * 1.24;
+        const align = obj.align || 'left';
 
-        // If replacing existing PDF text or background fill enabled, paint backdrop first
-        if (obj.bgFill && obj.bgFill !== 'transparent') {
-          const boxW = Math.max(obj.w || 60, ...lines.map((ln) => font.widthOfTextAtSize(ln, fontSize) + 6));
-          const boxH = Math.max(obj.h || fontSize * 1.35, lines.length * lineHeight + 4);
+        // If user clicked existing PDF text and MOVED it, cover its original location cleanly
+        if (obj.origBox) {
           outPage.drawRectangle({
-            x: obj.x - 2,
-            y: pageH - obj.y - boxH + 2,
-            width: boxW + 4,
-            height: boxH,
-            color: hexToPdfRgb(obj.bgFill)
+            x: obj.origBox.x - 2,
+            y: pageH - obj.origBox.y - obj.origBox.h - 1,
+            width: obj.origBox.w + 4,
+            height: obj.origBox.h + 2,
+            color: hexToPdfRgb('#FFFFFF')
           });
         }
 
-        const color = hexToPdfRgb(obj.color || '#141414');
-        lines.forEach((line, lineIdx) => {
-          if (!line) return;
-          const drawY = pageH - obj.y - fontSize * 0.88 - lineIdx * lineHeight;
-          outPage.drawText(line, {
-            x: obj.x + 2,
-            y: drawY,
-            size: fontSize,
-            font,
-            color,
+        const safeLines = toWinAnsiSafe(obj.text || '').split('\n');
+        const hasNonWinAnsi = /[^\x09\x0A\x0D\x20-\xFF]/.test(String(obj.text || ''));
+
+        if (fontMeta.isStandard && !hasNonWinAnsi) {
+          const font = await getFont(obj.fontFamily, obj.bold, obj.italic);
+          const boxW = Math.max(obj.w || 60, ...safeLines.map((ln) => font.widthOfTextAtSize(ln, fontSize) + 6));
+          const boxH = Math.max(obj.h || fontSize * 1.35, safeLines.length * lineHeight + 4);
+
+          if (obj.bgFill && obj.bgFill !== 'transparent') {
+            outPage.drawRectangle({
+              x: obj.x - 2,
+              y: pageH - obj.y - boxH + 2,
+              width: boxW + 4,
+              height: boxH,
+              color: hexToPdfRgb(obj.bgFill)
+            });
+          }
+
+          const color = hexToPdfRgb(obj.color || '#141414');
+          safeLines.forEach((line, lineIdx) => {
+            if (!line) return;
+            const lw = font.widthOfTextAtSize(line, fontSize);
+            let drawX = obj.x + 2;
+            if (align === 'center') drawX = obj.x + (boxW - lw) / 2;
+            else if (align === 'right') drawX = obj.x + boxW - lw - 2;
+            const drawY = pageH - obj.y - fontSize * 0.88 - lineIdx * lineHeight;
+            outPage.drawText(line, {
+              x: drawX,
+              y: drawY,
+              size: fontSize,
+              font,
+              color,
+              opacity
+            });
+            if (obj.underline) {
+              outPage.drawLine({
+                start: { x: drawX, y: drawY - Math.max(1.2, fontSize * 0.1) },
+                end: { x: drawX + lw, y: drawY - Math.max(1.2, fontSize * 0.1) },
+                thickness: Math.max(0.8, fontSize * 0.065),
+                color,
+                opacity
+              });
+            }
+          });
+        } else {
+          // Custom Web Font or full Unicode: draw invisible searchable text + ultra-sharp 4x PNG visual
+          const fallbackFont = await getFont('Helvetica', obj.bold, obj.italic);
+          safeLines.forEach((line, lineIdx) => {
+            if (!line) return;
+            outPage.drawText(line, {
+              x: obj.x + 2,
+              y: pageH - obj.y - fontSize * 0.88 - lineIdx * lineHeight,
+              size: fontSize,
+              font: fallbackFont,
+              color: hexToPdfRgb(obj.color || '#141414'),
+              opacity: 0
+            });
+          });
+          const rendered = renderWebFontTextToPng(obj);
+          const embedded = await getEmbeddedImage(rendered.dataUrl);
+          outPage.drawImage(embedded, {
+            x: obj.x,
+            y: pageH - obj.y - rendered.ptH,
+            width: rendered.ptW,
+            height: rendered.ptH,
             opacity
           });
-        });
+        }
       } else if (obj.type === 'note') {
         const pdfY = pageH - obj.y - obj.h;
         outPage.drawRectangle({
@@ -917,6 +1070,59 @@ export async function compressPdfBytes(sourceBytes, { scale = 1.4, quality = 0.7
   }
 
   return await outDoc.save({ useObjectStreams: true });
+}
+
+export async function extractPdfPagesForDocx(sourceBytes, { mode = 'editable', onProgress } = {}) {
+  validatePdfBytes(sourceBytes);
+  const pdfJsDoc = await loadPdfJsDocument(sourceBytes);
+  const pages = [];
+
+  for (let p = 1; p <= pdfJsDoc.numPages; p++) {
+    if (onProgress) onProgress(p, pdfJsDoc.numPages);
+    const pdfPage = await pdfJsDoc.getPage(p);
+    const vp1 = pdfPage.getViewport({ scale: 1 });
+    const textContent = await pdfPage.getTextContent();
+    const textItems = [];
+
+    for (let i = 0; i < textContent.items.length; i++) {
+      const item = textContent.items[i];
+      if (!item.str || !item.str.trim()) continue;
+      const tx = pdfjsLib.Util.transform(vp1.transform, item.transform);
+      const fontHeight = Math.max(8, Math.hypot(tx[2], tx[3]) || Math.abs(item.height) || 11);
+      const width = Math.max(6, item.width || item.str.length * fontHeight * 0.5);
+      textItems.push({
+        str: item.str,
+        x: tx[4],
+        y: tx[5] - fontHeight * 0.85,
+        w: width,
+        h: fontHeight * 1.18,
+        fontSize: Math.round(fontHeight * 10) / 10,
+        fontName: item.fontName || ''
+      });
+    }
+
+    let imageJpegBytes = null;
+    let imgPxW = Math.round(vp1.width);
+    let imgPxH = Math.round(vp1.height);
+
+    if (mode === 'visual') {
+      const vp = pdfPage.getViewport({ scale: 1.8 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(vp.width);
+      canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+      imageJpegBytes = await dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.86));
+      imgPxW = canvas.width;
+      imgPxH = canvas.height;
+    }
+
+    pages.push({ pageNum: p, width: vp1.width, height: vp1.height, textItems, imageJpegBytes, imgPxW, imgPxH });
+  }
+
+  return pages;
 }
 
 export function triggerBlobDownload(bytes, filename, mime = 'application/pdf') {

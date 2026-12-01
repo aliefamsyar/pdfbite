@@ -10,7 +10,9 @@ import {
   isSafeImageDataUrl,
   sanitizeExternalUrl,
   validatePdfBytes,
-  validateImageFile
+  validateImageFile,
+  FONT_CATALOG,
+  getFontCss
 } from './pdf-engine.js';
 import { initToolkitAndVault } from './toolkit.js';
 
@@ -34,6 +36,7 @@ const state = {
   objectsByPage: {},
   // Selected overlay object { pageUid, objId }
   selected: null,
+  editingTextId: null,
 
   // Undo/redo stacks of serialized { pagesMeta, objectsByPage }
   history: [],
@@ -46,6 +49,8 @@ const state = {
     fontSize: 14,
     bold: false,
     italic: false,
+    underline: false,
+    align: 'left',
     textColor: '#141414',
     textBg: 'transparent',
 
@@ -376,19 +381,26 @@ function buildExistingTextLayer(textLayer, pageModel) {
       if (state.activeTool !== 'text') return;
       e.stopPropagation();
       state.activePageUid = pageModel.uid;
-      // Convert clicked existing PDF text span into an editable in-place whiteout+text object
+      // Convert clicked existing PDF text span into a movable & editable in-place object
+      const boxX = Math.max(0, item.x - 1);
+      const boxY = Math.max(0, item.y - 1);
+      const boxW = Math.max(40, item.w + 8);
+      const boxH = Math.max(16, item.h + 2);
       const obj = {
         id: nextUid('obj'),
         type: 'text',
-        x: Math.max(0, item.x - 1),
-        y: Math.max(0, item.y - 1),
-        w: Math.max(40, item.w + 8),
-        h: Math.max(16, item.h + 2),
+        x: boxX,
+        y: boxY,
+        w: boxW,
+        h: boxH,
+        origBox: { x: boxX, y: boxY, w: boxW, h: boxH },
         text: item.str,
         fontFamily: inferFontFamily(item.fontName),
         fontSize: Math.max(8, Math.min(72, Math.round(item.fontSize))),
         bold: /bold/i.test(item.fontName || ''),
         italic: /italic|oblique/i.test(item.fontName || ''),
+        underline: false,
+        align: 'left',
         color: '#141414',
         bgFill: '#FFFFFF',
         replacedOriginal: true
@@ -522,6 +534,8 @@ function bindStagePointerEvents(stage, pageModel, drawSvg) {
         fontSize: state.toolOpts.fontSize,
         bold: state.toolOpts.bold,
         italic: state.toolOpts.italic,
+        underline: state.toolOpts.underline,
+        align: state.toolOpts.align,
         color: state.toolOpts.textColor,
         bgFill: state.toolOpts.textBg
       };
@@ -789,23 +803,38 @@ function addObject(pageUid, obj, autoFocus = false) {
   if (!state.objectsByPage[pageUid]) state.objectsByPage[pageUid] = [];
   state.objectsByPage[pageUid].push(obj);
   state.selected = { pageUid, objId: obj.id };
+  state.editingTextId = autoFocus && (obj.type === 'text' || obj.type === 'note') ? obj.id : null;
   renderPageOverlays(pageUid);
   renderSubbar();
   pushHistory();
 
   if (autoFocus) {
-    requestAnimationFrame(() => {
-      const el = document.querySelector(`.pdf-obj[data-obj-id="${obj.id}"] [contenteditable="true"]`);
-      if (el) {
-        el.focus();
+    focusEditableObject(obj.id, true);
+  }
+}
+
+function focusEditableObject(objId, selectAll = false) {
+  requestAnimationFrame(() => {
+    const el = document.querySelector(`.pdf-obj[data-obj-id="${objId}"] [contenteditable="true"]`);
+    if (el) {
+      el.focus();
+      if (selectAll) {
         const range = document.createRange();
         range.selectNodeContents(el);
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(range);
       }
-    });
-  }
+    }
+  });
+}
+
+function enterTextEditMode(pageUid, objId, selectAll = false) {
+  state.selected = { pageUid, objId };
+  state.editingTextId = objId;
+  renderPageOverlays(pageUid);
+  renderSubbar();
+  focusEditableObject(objId, selectAll);
 }
 
 function getSelectedObject() {
@@ -815,7 +844,12 @@ function getSelectedObject() {
 }
 
 function selectObject(ref) {
+  const prevEdit = state.editingTextId;
   state.selected = ref;
+  if (!ref || ref.objId !== prevEdit) {
+    state.editingTextId = null;
+    if (prevEdit) renderAllOverlays();
+  }
   document.querySelectorAll('.pdf-obj.selected').forEach((el) => el.classList.remove('selected'));
   if (ref) {
     const el = document.querySelector(`.pdf-obj[data-obj-id="${ref.objId}"]`);
@@ -915,33 +949,64 @@ function renderPageOverlays(pageUid) {
     const wrap = createOverlayWrapper(pageUid, obj, obj.x, obj.y, obj.w, obj.h, true);
 
     if (obj.type === 'text') {
-      wrap.style.width = 'auto';
-      wrap.style.minWidth = `${Math.max(24, (obj.w || 60) * z)}px`;
+      // If replacing existing PDF text, show whiteout mask at original location so moving text lifts it cleanly
+      if (obj.origBox) {
+        const ghost = document.createElement('div');
+        ghost.className = 'orig-whiteout-ghost';
+        ghost.style.left = `${(obj.origBox.x - 1) * z}px`;
+        ghost.style.top = `${(obj.origBox.y - 1) * z}px`;
+        ghost.style.width = `${(obj.origBox.w + 3) * z}px`;
+        ghost.style.height = `${(obj.origBox.h + 2) * z}px`;
+        overlayLayer.appendChild(ghost);
+      }
+
+      const isEditing = state.editingTextId === obj.id;
+      if (obj.customWidth) {
+        wrap.style.width = `${Math.max(40, (obj.w || 120) * z)}px`;
+      } else {
+        wrap.style.width = 'auto';
+        wrap.style.minWidth = `${Math.max(36, (obj.w || 60) * z)}px`;
+      }
       wrap.style.height = 'auto';
+
       const ed = document.createElement('div');
-      ed.className = 'obj-text-editor';
-      ed.contentEditable = 'true';
+      ed.className = `obj-text-editor ${isEditing ? 'editing-active' : 'drag-ready'}`;
+      ed.contentEditable = isEditing ? 'true' : 'false';
       ed.spellcheck = false;
       ed.textContent = obj.text || '';
-      ed.style.fontFamily = obj.fontFamily === 'Times' ? 'Georgia, Times New Roman, serif'
-        : obj.fontFamily === 'Courier' ? 'Courier New, monospace'
-        : 'Helvetica, Arial, sans-serif';
+      ed.style.fontFamily = getFontCss(obj.fontFamily);
       ed.style.fontSize = `${(obj.fontSize || 14) * z}px`;
       ed.style.fontWeight = obj.bold ? '700' : '400';
       ed.style.fontStyle = obj.italic ? 'italic' : 'normal';
+      ed.style.textDecoration = obj.underline ? 'underline' : 'none';
+      ed.style.textAlign = obj.align || 'left';
       ed.style.color = obj.color || '#141414';
+      ed.style.opacity = String(obj.opacity ?? 1);
       ed.style.background = obj.bgFill && obj.bgFill !== 'transparent' ? obj.bgFill : 'transparent';
 
-      ed.addEventListener('pointerdown', (ev) => {
+      // Double-click enters inline typing mode; single-click+drag bubbles to wrapper and MOVES smoothly!
+      ed.addEventListener('dblclick', (ev) => {
         ev.stopPropagation();
-        selectObject({ pageUid, objId: obj.id });
+        enterTextEditMode(pageUid, obj.id, false);
       });
-      ed.addEventListener('input', () => {
-        obj.text = ed.innerText;
-        obj.w = Math.max(24, ed.offsetWidth / state.zoom);
-        obj.h = Math.max(16, ed.offsetHeight / state.zoom);
-      });
-      ed.addEventListener('blur', () => pushHistory());
+
+      if (isEditing) {
+        ed.addEventListener('pointerdown', (ev) => {
+          ev.stopPropagation();
+        });
+        ed.addEventListener('input', () => {
+          obj.text = ed.innerText;
+          if (!obj.customWidth) obj.w = Math.max(36, ed.offsetWidth / state.zoom);
+          obj.h = Math.max(16, ed.offsetHeight / state.zoom);
+        });
+        ed.addEventListener('blur', () => {
+          if (state.editingTextId === obj.id) {
+            state.editingTextId = null;
+            pushHistory();
+            renderPageOverlays(pageUid);
+          }
+        });
+      }
       wrap.appendChild(ed);
     } else if (obj.type === 'whiteout') {
       const box = document.createElement('div');
@@ -1031,16 +1096,26 @@ function renderPageOverlays(pageUid) {
       });
       wrap.appendChild(box);
     } else if (obj.type === 'note') {
+      const isEditing = state.editingTextId === obj.id;
       const note = document.createElement('div');
-      note.className = 'obj-note-badge';
-      note.contentEditable = 'true';
+      note.className = `obj-note-badge ${isEditing ? 'editing-active' : 'drag-ready'}`;
+      note.contentEditable = isEditing ? 'true' : 'false';
       note.textContent = obj.text || 'Note';
-      note.addEventListener('pointerdown', (ev) => {
+      note.addEventListener('dblclick', (ev) => {
         ev.stopPropagation();
-        selectObject({ pageUid, objId: obj.id });
+        enterTextEditMode(pageUid, obj.id, false);
       });
-      note.addEventListener('input', () => { obj.text = note.innerText; });
-      note.addEventListener('blur', () => pushHistory());
+      if (isEditing) {
+        note.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        note.addEventListener('input', () => { obj.text = note.innerText; });
+        note.addEventListener('blur', () => {
+          if (state.editingTextId === obj.id) {
+            state.editingTextId = null;
+            pushHistory();
+            renderPageOverlays(pageUid);
+          }
+        });
+      }
       wrap.appendChild(note);
     } else if (obj.type === 'link') {
       const box = document.createElement('div');
@@ -1082,12 +1157,57 @@ function createOverlayWrapper(pageUid, obj, x, y, w, h, resizable) {
   });
   wrap.appendChild(delBtn);
 
-  // Drag-to-move
+  // Visible Move Grip Bar for Text, Notes, and Form Fields (always draggable even while editing!)
+  if (obj.type === 'text' || obj.type === 'note' || obj.type === 'form_text') {
+    const grip = document.createElement('div');
+    grip.className = 'obj-drag-grip';
+    grip.title = 'Drag to move anywhere on page';
+    const gripText = document.createElement('span');
+    gripText.textContent = '⠿ Move';
+    grip.appendChild(gripText);
+
+    if (obj.type === 'text' || obj.type === 'note') {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'obj-edit-mini';
+      editBtn.textContent = state.editingTextId === obj.id ? '✓ Done' : '✎ Edit';
+      editBtn.title = 'Toggle inline text editing (or double-click text)';
+      editBtn.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        if (state.editingTextId === obj.id) {
+          state.editingTextId = null;
+          pushHistory();
+          renderPageOverlays(pageUid);
+        } else {
+          enterTextEditMode(pageUid, obj.id, false);
+        }
+      });
+      grip.appendChild(editBtn);
+    }
+    wrap.appendChild(grip);
+  }
+
+  // Drag-to-move (works on grip bar OR anywhere on non-editing objects!)
   wrap.addEventListener('pointerdown', (e) => {
-    if (e.target.classList.contains('obj-resize-handle') || e.target.classList.contains('obj-delete-pill')) return;
+    if (
+      e.target.classList.contains('obj-resize-handle') ||
+      e.target.classList.contains('obj-delete-pill') ||
+      e.target.classList.contains('obj-edit-mini')
+    ) return;
+
+    const onGrip = Boolean(e.target.closest('.obj-drag-grip'));
     e.stopPropagation();
+
+    if (!onGrip && (e.target.isContentEditable || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+      selectObject({ pageUid, objId: obj.id });
+      return;
+    }
+
+    if (onGrip && state.editingTextId === obj.id) {
+      state.editingTextId = null;
+    }
     selectObject({ pageUid, objId: obj.id });
-    if (e.target.isContentEditable || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    e.preventDefault();
 
     const startClientX = e.clientX;
     const startClientY = e.clientY;
@@ -1123,25 +1243,30 @@ function createOverlayWrapper(pageUid, obj, x, y, w, h, resizable) {
     window.addEventListener('pointerup', onUp);
   });
 
-  // Resize handle
-  if (resizable && obj.type !== 'text') {
+  // Resize handle (also enables smooth width resizing for text boxes!)
+  if (resizable) {
     const handle = document.createElement('div');
     handle.className = 'obj-resize-handle';
+    handle.title = obj.type === 'text' ? 'Drag to resize text box width' : 'Drag to resize';
     handle.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       e.preventDefault();
       const startX = e.clientX;
       const startY = e.clientY;
-      const origW = obj.w;
-      const origH = obj.h;
+      const origW = obj.w || 120;
+      const origH = obj.h || 24;
       const keepAspect = obj.type === 'image' || obj.type === 'signature';
       const aspect = origW / Math.max(1, origH);
 
       const onMove = (mv) => {
         const dw = (mv.clientX - startX) / state.zoom;
         const dh = (mv.clientY - startY) / state.zoom;
-        obj.w = Math.max(16, origW + dw);
-        obj.h = keepAspect ? Math.max(14, obj.w / aspect) : Math.max(12, origH + dh);
+        obj.w = Math.max(32, origW + dw);
+        if (obj.type === 'text') {
+          obj.customWidth = true;
+        } else {
+          obj.h = keepAspect ? Math.max(14, obj.w / aspect) : Math.max(12, origH + dh);
+        }
         renderPageOverlays(pageUid);
       };
       const onUp = () => {
@@ -1214,23 +1339,38 @@ function renderSubbar() {
     const fontSize = target ? target.fontSize : state.toolOpts.fontSize;
     const bold = target ? target.bold : state.toolOpts.bold;
     const italic = target ? target.italic : state.toolOpts.italic;
+    const underline = target ? Boolean(target.underline) : Boolean(state.toolOpts.underline);
+    const align = target ? (target.align || 'left') : (state.toolOpts.align || 'left');
     const color = target ? target.color : state.toolOpts.textColor;
     const bgFill = target ? target.bgFill : state.toolOpts.textBg;
 
+    // Build grouped 14-font <select> options
+    const groups = [...new Set(FONT_CATALOG.map((f) => f.group))];
+    const fontOptionsHtml = groups.map((g) => {
+      const opts = FONT_CATALOG.filter((f) => f.group === g)
+        .map((f) => `<option value="${f.id}" ${fontFamily === f.id ? 'selected' : ''}>${f.label}</option>`)
+        .join('');
+      return `<optgroup label="${g}">${opts}</optgroup>`;
+    }).join('');
+
     bar.innerHTML = `
-      <span class="subbar-label">${target ? 'Selected Text' : 'Text Tool · Click existing text or empty page'}</span>
-      <select id="subFontFam" class="pop-select" style="width:120px;padding:4px 8px;">
-        <option value="Helvetica" ${fontFamily === 'Helvetica' ? 'selected' : ''}>Helvetica</option>
-        <option value="Times" ${fontFamily === 'Times' ? 'selected' : ''}>Times Serif</option>
-        <option value="Courier" ${fontFamily === 'Courier' ? 'selected' : ''}>Courier Mono</option>
+      <span class="subbar-label">${target ? 'Selected Text (Drag to move · Double-click to type)' : 'Text Tool · Click existing text or empty page'}</span>
+      <select id="subFontFam" class="pop-select" style="width:195px;padding:4px 8px;" title="Choose from 14 fonts">
+        ${fontOptionsHtml}
       </select>
-      <input id="subFontSize" type="number" min="8" max="72" value="${fontSize}" style="width:64px;padding:4px 7px;" title="Font size" />
-      <button type="button" id="subBold" class="sub-pill${bold ? ' active' : ''}"><b>B</b></button>
-      <button type="button" id="subItalic" class="sub-pill${italic ? ' active' : ''}"><i>I</i></button>
+      <input id="subFontSize" type="number" min="8" max="96" value="${fontSize}" style="width:62px;padding:4px 7px;" title="Font size (8-96 pt)" />
+      <button type="button" id="subBold" class="sub-pill${bold ? ' active' : ''}" title="Bold"><b>B</b></button>
+      <button type="button" id="subItalic" class="sub-pill${italic ? ' active' : ''}" title="Italic"><i>I</i></button>
+      <button type="button" id="subUnderline" class="sub-pill${underline ? ' active' : ''}" title="Underline"><u>U</u></button>
+      <button type="button" class="sub-pill${align === 'left' ? ' active' : ''}" data-talign="left" title="Align Left">⬅</button>
+      <button type="button" class="sub-pill${align === 'center' ? ' active' : ''}" data-talign="center" title="Align Center">⬌</button>
+      <button type="button" class="sub-pill${align === 'right' ? ' active' : ''}" data-talign="right" title="Align Right">➡</button>
       <input id="subTextColor" type="color" value="${color}" class="pop-color-inp" style="width:34px;height:28px;" title="Text Color" />
       <button type="button" id="subTextBg" class="sub-pill${bgFill !== 'transparent' ? ' active' : ''}" title="Toggle white opaque backdrop">⬜ White BG</button>
-      ${target ? '<span class="subbar-sep"></span><button type="button" id="subDeleteSel" class="pop-btn pop-btn-sm pop-btn-coral">🗑 Delete</button>' : ''}
+      ${target ? '<span class="subbar-sep"></span><button type="button" id="subEditTextBtn" class="pop-btn pop-btn-sm pop-btn-yellow">✎ Edit</button><button type="button" id="subDupText" class="pop-btn pop-btn-sm">⧉</button><button type="button" id="subDeleteSel" class="pop-btn pop-btn-sm pop-btn-coral">🗑</button>' : ''}
     `;
+
+    $('subFontFam').style.fontFamily = getFontCss(fontFamily);
 
     const applyProp = (fn) => {
       if (target) {
@@ -1244,14 +1384,27 @@ function renderSubbar() {
     };
 
     $('subFontFam').onchange = (e) => applyProp((o) => { o.fontFamily = e.target.value; });
-    $('subFontSize').onchange = (e) => applyProp((o) => { o.fontSize = Math.max(8, Math.min(72, Number(e.target.value) || 14)); });
+    $('subFontSize').onchange = (e) => applyProp((o) => { o.fontSize = Math.max(8, Math.min(96, Number(e.target.value) || 14)); });
     $('subBold').onclick = () => applyProp((o) => { o.bold = !o.bold; });
     $('subItalic').onclick = () => applyProp((o) => { o.italic = !o.italic; });
+    $('subUnderline').onclick = () => applyProp((o) => { o.underline = !o.underline; });
+    bar.querySelectorAll('[data-talign]').forEach((b) => {
+      b.onclick = () => applyProp((o) => { o.align = b.dataset.talign; });
+    });
     $('subTextColor').oninput = (e) => applyProp((o) => { if (target) o.color = e.target.value; else o.textColor = e.target.value; });
     $('subTextBg').onclick = () => applyProp((o) => {
       if (target) o.bgFill = o.bgFill === 'transparent' ? '#FFFFFF' : 'transparent';
       else o.textBg = o.textBg === 'transparent' ? '#FFFFFF' : 'transparent';
     });
+    if ($('subEditTextBtn')) $('subEditTextBtn').onclick = () => enterTextEditMode(state.selected.pageUid, target.id, false);
+    if ($('subDupText')) $('subDupText').onclick = () => {
+      const copy = JSON.parse(JSON.stringify(target));
+      copy.id = nextUid('obj');
+      delete copy.origBox;
+      copy.x += 16;
+      copy.y += 16;
+      addObject(state.selected.pageUid, copy, false);
+    };
     if ($('subDeleteSel')) $('subDeleteSel').onclick = () => deleteObject(state.selected.pageUid, target.id);
     return;
   }
@@ -2113,9 +2266,14 @@ $('inpDocFilename').addEventListener('input', (e) => {
   updateBadges();
 });
 
-// Landing Tool Showcase Cards -> load Sample PDF straight into that tool!
+// Landing Tool Showcase Cards -> load Sample PDF into tool OR jump to Toolkit tab!
 document.querySelectorAll('.tool-card-btn').forEach((card) => {
   card.addEventListener('click', async () => {
+    if (card.dataset.launchKit) {
+      switchView('toolkit');
+      toolkitApi.activateToolkitTab(card.dataset.launchKit);
+      return;
+    }
     const tool = card.dataset.launchTool;
     await loadSamplePdf(tool === 'sign' || tool === 'images' || tool === 'find' ? 'select' : tool);
     if (tool === 'find') setActiveTool('find');
@@ -2265,6 +2423,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
+    if (state.editingTextId) {
+      const activeUid = state.selected?.pageUid;
+      state.editingTextId = null;
+      pushHistory();
+      if (activeUid) renderPageOverlays(activeUid);
+      return;
+    }
     $('signModal').classList.add('hidden');
     $('linkModal').classList.add('hidden');
     $('exportModal').classList.add('hidden');
