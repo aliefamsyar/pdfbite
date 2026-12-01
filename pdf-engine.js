@@ -1072,7 +1072,169 @@ export async function compressPdfBytes(sourceBytes, { scale = 1.4, quality = 0.7
   return await outDoc.save({ useObjectStreams: true });
 }
 
-export async function extractPdfPagesForDocx(sourceBytes, { mode = 'editable', onProgress } = {}) {
+function rgbToHex(r, g, b) {
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `${clamp(r)}${clamp(g)}${clamp(b)}`.toUpperCase();
+}
+
+function sampleSpanColors(imgData, imgW, imgH, xPt, yPt, wPt, hPt, scale) {
+  const data = imgData.data;
+  const pxAt = (px, py) => {
+    const cx = Math.max(0, Math.min(imgW - 1, Math.round(px)));
+    const cy = Math.max(0, Math.min(imgH - 1, Math.round(py)));
+    const idx = (cy * imgW + cx) * 4;
+    return [data[idx], data[idx + 1], data[idx + 2]];
+  };
+
+  const x0 = xPt * scale;
+  const y0 = yPt * scale;
+  const x1 = (xPt + wPt) * scale;
+  const y1 = (yPt + hPt) * scale;
+
+  // Sample 8 points around the perimeter just outside glyphs to determine true background color
+  const bgSamples = [
+    pxAt(x0 - 2, y0 - 1), pxAt(x1 + 2, y0 - 1),
+    pxAt(x0 - 2, y1 + 1), pxAt(x1 + 2, y1 + 1),
+    pxAt((x0 + x1) / 2, y0 - 2), pxAt((x0 + x1) / 2, y1 + 2),
+    pxAt(x0 - 3, (y0 + y1) / 2), pxAt(x1 + 3, (y0 + y1) / 2)
+  ];
+  const medianChan = (ch) => {
+    const arr = bgSamples.map((s) => s[ch]).sort((a, b) => a - b);
+    return arr[Math.floor(arr.length / 2)];
+  };
+  const bgR = medianChan(0);
+  const bgG = medianChan(1);
+  const bgB = medianChan(2);
+
+  // Sample interior pixels to find the strongest ink contrast against background
+  const stepX = Math.max(1, Math.floor((x1 - x0) / 28));
+  const stepY = Math.max(1, Math.floor((y1 - y0) / 14));
+  const candidates = [];
+  for (let py = Math.max(0, Math.floor(y0)); py <= Math.min(imgH - 1, Math.ceil(y1)); py += stepY) {
+    for (let px = Math.max(0, Math.floor(x0)); px <= Math.min(imgW - 1, Math.ceil(x1)); px += stepX) {
+      const idx = (py * imgW + px) * 4;
+      const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+      const dist = Math.hypot(r - bgR, g - bgG, b - bgB);
+      if (dist > 38) {
+        candidates.push({ r, g, b, dist });
+      }
+    }
+  }
+
+  let fgR = 20, fgG = 20, fgB = 20;
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => b.dist - a.dist);
+    const top = candidates.slice(0, Math.max(1, Math.min(12, Math.ceil(candidates.length * 0.25))));
+    fgR = top.reduce((s, c) => s + c.r, 0) / top.length;
+    fgG = top.reduce((s, c) => s + c.g, 0) / top.length;
+    fgB = top.reduce((s, c) => s + c.b, 0) / top.length;
+  } else {
+    // Fallback contrast if text was very thin
+    const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+    if (bgLum < 120) { fgR = 255; fgG = 255; fgB = 255; }
+  }
+
+  const isBgWhite = bgR > 244 && bgG > 244 && bgB > 244;
+  return {
+    colorHex: rgbToHex(fgR, fgG, fgB),
+    bgHex: isBgWhite ? null : rgbToHex(bgR, bgG, bgB),
+    rawBgCss: `rgb(${bgR},${bgG},${bgB})`
+  };
+}
+
+function mapPdfFontFamily(fontName, styleFamily) {
+  const combined = `${fontName || ''} ${styleFamily || ''}`.toLowerCase();
+  if (/courier|mono|consolas|fixed|code/i.test(combined)) return 'Courier New';
+  if (/times|serif|georgia|garamond|cambria|palatino|merriweather|lora/i.test(combined) && !/sans/i.test(combined)) {
+    return 'Times New Roman';
+  }
+  return 'Arial';
+}
+
+async function extractEmbeddedImagesFromPage(pdfPage, vp1) {
+  const images = [];
+  try {
+    const opList = await pdfPage.getOperatorList();
+    const OPS = pdfjsLib.OPS;
+    const mul = (m1, m2) => [
+      m1[0] * m2[0] + m1[2] * m2[1],
+      m1[1] * m2[0] + m1[3] * m2[1],
+      m1[0] * m2[2] + m1[2] * m2[3],
+      m1[1] * m2[2] + m1[3] * m2[3],
+      m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+      m1[1] * m2[4] + m1[3] * m2[5] + m1[5]
+    ];
+
+    const stack = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+
+    for (let i = 0; i < opList.fnArray.length; i++) {
+      const fn = opList.fnArray[i];
+      const args = opList.argsArray[i];
+      if (fn === OPS.save) {
+        stack.push([...ctm]);
+      } else if (fn === OPS.restore) {
+        ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+      } else if (fn === OPS.transform && args && args.length === 6) {
+        ctm = mul(ctm, args);
+      } else if (fn === OPS.paintImageXObject && args && args[0]) {
+        const objName = args[0];
+        let imgObj = null;
+        try {
+          imgObj = pdfPage.objs.has(objName) ? pdfPage.objs.get(objName) : null;
+        } catch {
+          imgObj = null;
+        }
+        if (!imgObj || (!imgObj.bitmap && !imgObj.data)) continue;
+
+        const m = pdfjsLib.Util.transform(vp1.transform, ctm);
+        const w = Math.hypot(m[0], m[1]);
+        const h = Math.hypot(m[2], m[3]);
+        if (w < 20 || h < 20) continue;
+
+        const corners = [
+          [m[4], m[5]],
+          [m[0] + m[4], m[1] + m[5]],
+          [m[2] + m[4], m[3] + m[5]],
+          [m[0] + m[2] + m[4], m[1] + m[3] + m[5]]
+        ];
+        const x = Math.min(...corners.map((c) => c[0]));
+        const y = Math.min(...corners.map((c) => c[1]));
+
+        const c = document.createElement('canvas');
+        c.width = imgObj.width || imgObj.bitmap?.width || 100;
+        c.height = imgObj.height || imgObj.bitmap?.height || 100;
+        const ctx = c.getContext('2d');
+        if (imgObj.bitmap) {
+          ctx.drawImage(imgObj.bitmap, 0, 0);
+        } else if (imgObj.data) {
+          const rgba = new Uint8ClampedArray(c.width * c.height * 4);
+          if (imgObj.data.length === c.width * c.height * 4) {
+            rgba.set(imgObj.data);
+          } else if (imgObj.data.length === c.width * c.height * 3) {
+            for (let p = 0, q = 0; p < imgObj.data.length; p += 3, q += 4) {
+              rgba[q] = imgObj.data[p];
+              rgba[q + 1] = imgObj.data[p + 1];
+              rgba[q + 2] = imgObj.data[p + 2];
+              rgba[q + 3] = 255;
+            }
+          } else {
+            continue;
+          }
+          ctx.putImageData(new ImageData(rgba, c.width, c.height), 0, 0);
+        }
+
+        const jpegBytes = await dataUrlToBytes(c.toDataURL('image/jpeg', 0.88));
+        images.push({ x, y, w, h, pxW: c.width, pxH: c.height, jpegBytes });
+      }
+    }
+  } catch {
+    // Non-fatal: continue without embedded images
+  }
+  return images;
+}
+
+export async function extractPdfPagesForDocx(sourceBytes, { mode = 'flowing', onProgress } = {}) {
   validatePdfBytes(sourceBytes);
   const pdfJsDoc = await loadPdfJsDocument(sourceBytes);
   const pages = [];
@@ -1081,45 +1243,99 @@ export async function extractPdfPagesForDocx(sourceBytes, { mode = 'editable', o
     if (onProgress) onProgress(p, pdfJsDoc.numPages);
     const pdfPage = await pdfJsDoc.getPage(p);
     const vp1 = pdfPage.getViewport({ scale: 1 });
+    const renderScale = mode === 'flowing' ? 1.5 : 2.0;
+    const vp = pdfPage.getViewport({ scale: renderScale });
+
+    // Render page once to sample exact ink colors, box shading, and generate exact-mode background
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vp.width);
+    canvas.height = Math.round(vp.height);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
     const textContent = await pdfPage.getTextContent();
+    const styles = textContent.styles || {};
     const textItems = [];
 
     for (let i = 0; i < textContent.items.length; i++) {
       const item = textContent.items[i];
       if (!item.str || !item.str.trim()) continue;
       const tx = pdfjsLib.Util.transform(vp1.transform, item.transform);
-      const fontHeight = Math.max(8, Math.hypot(tx[2], tx[3]) || Math.abs(item.height) || 11);
-      const width = Math.max(6, item.width || item.str.length * fontHeight * 0.5);
+      const fontHeight = Math.max(7.5, Math.hypot(tx[2], tx[3]) || Math.abs(item.height) || 11);
+      const width = Math.max(5, item.width || item.str.length * fontHeight * 0.5);
+      const x = tx[4];
+      const y = tx[5] - fontHeight * 0.86;
+      const h = fontHeight * 1.18;
+
+      // Resolve real font metadata via styles + commonObjs if available
+      const st = styles[item.fontName] || {};
+      let resolvedName = item.fontName || '';
+      try {
+        if (pdfPage.commonObjs && pdfPage.commonObjs.has(item.fontName)) {
+          const fo = pdfPage.commonObjs.get(item.fontName);
+          if (fo && fo.name) resolvedName = `${resolvedName} ${fo.name}`;
+        }
+      } catch { /* ignore */ }
+
+      const sampled = sampleSpanColors(imgData, canvas.width, canvas.height, x, y, width, h, renderScale);
+
       textItems.push({
         str: item.str,
-        x: tx[4],
-        y: tx[5] - fontHeight * 0.85,
+        x,
+        y,
         w: width,
-        h: fontHeight * 1.18,
+        h,
         fontSize: Math.round(fontHeight * 10) / 10,
-        fontName: item.fontName || ''
+        fontName: resolvedName,
+        fontFamily: mapPdfFontFamily(resolvedName, st.fontFamily),
+        bold: /bold|black|heavy|demi|semi|medium/i.test(resolvedName),
+        italic: /italic|oblique/i.test(resolvedName),
+        colorHex: sampled.colorHex,
+        bgHex: sampled.bgHex,
+        rawBgCss: sampled.rawBgCss
       });
     }
 
     let imageJpegBytes = null;
-    let imgPxW = Math.round(vp1.width);
-    let imgPxH = Math.round(vp1.height);
+    let bgImageJpegBytes = null;
+    let embeddedImages = [];
+    const imgPxW = canvas.width;
+    const imgPxH = canvas.height;
 
     if (mode === 'visual') {
-      const vp = pdfPage.getViewport({ scale: 1.8 });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(vp.width);
-      canvas.height = Math.round(vp.height);
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await pdfPage.render({ canvasContext: ctx, viewport: vp }).promise;
-      imageJpegBytes = await dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.86));
-      imgPxW = canvas.width;
-      imgPxH = canvas.height;
+      imageJpegBytes = await dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.88));
+    } else if (mode === 'exact') {
+      // Paint clean text-free background (preserves banners, borders, tables, lines & logos!)
+      for (const ti of textItems) {
+        ctx.fillStyle = ti.rawBgCss || '#FFFFFF';
+        const padX = 2.0 * renderScale;
+        const padY = 1.6 * renderScale;
+        ctx.fillRect(
+          Math.max(0, ti.x * renderScale - padX),
+          Math.max(0, ti.y * renderScale - padY),
+          ti.w * renderScale + padX * 2,
+          ti.h * renderScale + padY * 2
+        );
+      }
+      bgImageJpegBytes = await dataUrlToBytes(canvas.toDataURL('image/jpeg', 0.88));
+    } else {
+      embeddedImages = await extractEmbeddedImagesFromPage(pdfPage, vp1);
     }
 
-    pages.push({ pageNum: p, width: vp1.width, height: vp1.height, textItems, imageJpegBytes, imgPxW, imgPxH });
+    pages.push({
+      pageNum: p,
+      width: vp1.width,
+      height: vp1.height,
+      textItems,
+      imageJpegBytes,
+      bgImageJpegBytes,
+      embeddedImages,
+      imgPxW,
+      imgPxH
+    });
   }
 
   return pages;
